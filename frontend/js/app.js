@@ -510,11 +510,12 @@ async function loadFeed(showSkeleton = true) {
   }
 
   try {
+    const isNinjaMural = state.category === 'NINJA_MURAL';
     const params = new URLSearchParams({
       lat: state.coords.lat,
       lon: state.coords.lng,
       raio: state.radiusKm,
-      categoria: state.category,
+      categoria: isNinjaMural ? 'SOLICITACAO' : state.category,
       busca: state.searchQuery
     });
 
@@ -526,18 +527,31 @@ async function loadFeed(showSkeleton = true) {
 
     if (!res.ok) throw new Error(data.error || 'Erro ao consultar feed.');
 
-    const pubs = data.publicacoes || [];
+    let pubs = data.publicacoes || [];
+
+    // Filtro exclusivo do Mural GetNinjas: pedidos com vagas restantes (< 3)
+    if (isNinjaMural) {
+      pubs = pubs.filter(p => {
+        const total = parseInt(p.total_desbloqueios || 0, 10);
+        const limite = parseInt(p.limite_propostas || 3, 10);
+        return total < limite;
+      });
+    }
 
     if (statsText) {
-      statsText.innerText = `${pubs.length} ${pubs.length === 1 ? 'aviso encontrado' : 'avisos encontrados'} em até ${state.radiusKm.toFixed(1)} km`;
+      if (isNinjaMural) {
+        statsText.innerText = `⚡ ${pubs.length} ${pubs.length === 1 ? 'oportunidade com vaga aberta' : 'oportunidades com vagas abertas'} no GetNinjas (até ${state.radiusKm.toFixed(1)} km)`;
+      } else {
+        statsText.innerText = `${pubs.length} ${pubs.length === 1 ? 'aviso encontrado' : 'avisos encontrados'} em até ${state.radiusKm.toFixed(1)} km`;
+      }
     }
 
     if (pubs.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
-          <div class="empty-state-icon">📡</div>
-          <h4>Nenhum aviso encontrado neste raio (${state.radiusKm.toFixed(1)} km)</h4>
-          <p>Tente expandir o alcance das notificações no slider acima ou trocar a categoria selecionada.</p>
+          <div class="empty-state-icon">${isNinjaMural ? '⚡' : '📡'}</div>
+          <h4>${isNinjaMural ? 'Nenhuma vaga aberta no momento' : `Nenhum aviso encontrado neste raio (${state.radiusKm.toFixed(1)} km)`}</h4>
+          <p>${isNinjaMural ? 'Todos os pedidos de moradores já atingiram o limite de 3 prestadores ou não há solicitações ativas nesta área.' : 'Tente expandir o alcance das notificações no slider acima ou trocar a categoria selecionada.'}</p>
           <button class="btn-primary" onclick="setRadiusPreset(15)" style="max-width:180px; margin:0 auto;">
             Expandir para 15 km
           </button>
@@ -575,6 +589,11 @@ function renderPublicationCard(pub) {
   const isUnlocked = Boolean(pub.contato_desbloqueado || isOwner || isAdmin);
   const isSolicitacao = pub.categoria_chave === 'SOLICITACAO';
 
+  const totalUnlocks = parseInt(pub.total_desbloqueios || 0, 10);
+  const maxVagas = parseInt(pub.limite_propostas || 3, 10);
+  const vagasRestantes = Math.max(0, maxVagas - totalUnlocks);
+  const isEsgotado = vagasRestantes <= 0;
+
   return `
     <article class="pub-card ${isDestaque ? 'destaque' : ''}" data-id="${pub.id}">
       <div class="pub-card-image" style="background-image: url('${imgUrl}')">
@@ -598,11 +617,30 @@ function renderPublicationCard(pub) {
       <div class="pub-card-body">
         <h3 class="pub-card-title">${escapeHtml(pub.titulo)}</h3>
         <p class="pub-card-desc">${escapeHtml(pub.descricao)}</p>
+
+        ${isSolicitacao ? `
+          <div class="ninja-card-lead-box ${isEsgotado ? 'esgotado' : 'aberto'}">
+            <span class="ninja-lead-status">${isEsgotado ? '🔴 Vagas Esgotadas (3/3)' : `🟢 ${totalUnlocks}/${maxVagas} Propostas (${vagasRestantes} vagas)`}</span>
+            ${pub.urgencia === 'URGENTE' ? '<span class="badge-ninja-urgente">🚨 Urgente</span>' : ''}
+          </div>
+        ` : ''}
         
         <div class="pub-card-meta">
           <div class="pub-card-meta-item">
             <span>${isSolicitacao ? '👤' : '🏢'}</span> <strong>${escapeHtml(pub.autor_nome)}</strong>
+            ${!isSolicitacao && pub.autor_verificado ? '<span class="badge-ninja-verificado-sm" title="Profissional Verificado">🛡️</span>' : ''}
           </div>
+          ${!isSolicitacao && pub.autor_servicos_concluidos ? `
+            <div class="pub-card-meta-item ninja-provider-rep">
+              <span>⭐</span> <strong>${parseFloat(pub.autor_nota_media || 5.0).toFixed(1)}</strong>
+              <small>(${pub.autor_servicos_concluidos} serviços)</small>
+            </div>
+          ` : ''}
+          ${isSolicitacao && pub.faixa_orcamento ? `
+            <div class="pub-card-meta-item">
+              <span>💰</span> <span>Orçamento: <strong>${escapeHtml(pub.faixa_orcamento)}</strong></span>
+            </div>
+          ` : ''}
           <div class="pub-card-meta-item">
             <span>📍</span> <span>${escapeHtml(pub.endereco || 'Setor Universitário')}</span>
           </div>
@@ -822,8 +860,14 @@ async function openDetailsModal(pubId) {
     const isUnlocked = Boolean(pub.contato_desbloqueado || isOwner || isAdmin);
     const isSolicitacao = pub.categoria_chave === 'SOLICITACAO';
 
+    const totalUnlocks = parseInt(pub.total_desbloqueios || 0, 10);
+    const maxVagas = parseInt(pub.limite_propostas || 3, 10);
+    const vagasRestantes = Math.max(0, maxVagas - totalUnlocks);
+    const isEsgotado = vagasRestantes <= 0;
+
+    const titleEl = document.getElementById('detailsModalTitle');
     if (titleEl) {
-      titleEl.innerText = isSolicitacao ? '🙋 Detalhes da Solicitação de Serviço' : 'Detalhes da Ação Comunitária';
+      titleEl.innerText = isSolicitacao ? '🙋 Detalhes da Solicitação de Serviço (GetNinjas)' : 'Detalhes da Ação Comunitária';
     }
 
     body.innerHTML = `
@@ -855,6 +899,61 @@ async function openDetailsModal(pubId) {
       <div class="details-desc">
         ${escapeHtml(pub.descricao)}
       </div>
+
+      <!-- Card Especial GetNinjas para Solicitação de Moradores -->
+      ${isSolicitacao ? `
+        <div class="ninja-details-card">
+          <div class="ninja-details-header">
+            <span class="ninja-lead-badge">⚡ Oportunidade GetNinjas</span>
+            <span class="ninja-quota-pill ${isEsgotado ? 'esgotado' : 'disponivel'}">
+              ${isEsgotado ? '🔴 3/3 Vagas Esgotadas' : `🟢 ${totalUnlocks}/${maxVagas} Propostas (${vagasRestantes} vagas abertas)`}
+            </span>
+          </div>
+
+          <div class="ninja-meta-grid">
+            <div class="ninja-meta-cell">
+              <span class="ninja-cell-label">🚨 Urgência / Prazo:</span>
+              <strong class="ninja-cell-val">${pub.urgencia === 'URGENTE' ? '🚨 Urgente (Hoje / Quanto antes)' : (pub.urgencia === 'SEMANA' ? '📅 Próximos 7 dias' : '🗓️ Pesquisando Preços')}</strong>
+            </div>
+            <div class="ninja-meta-cell">
+              <span class="ninja-cell-label">💰 Faixa de Orçamento:</span>
+              <strong class="ninja-cell-val">${escapeHtml(pub.faixa_orcamento || 'A combinar na visita')}</strong>
+            </div>
+            <div class="ninja-meta-cell">
+              <span class="ninja-cell-label">📞 Preferência de Contato:</span>
+              <strong class="ninja-cell-val">${pub.preferencia_contato === 'WHATSAPP' ? '📱 WhatsApp Direto' : (pub.preferencia_contato === 'LIGACAO' ? '📞 Ligação Telefônica' : '💬 Chat no App PontoCom')}</strong>
+            </div>
+            <div class="ninja-meta-cell">
+              <span class="ninja-cell-label">📊 Status do Serviço:</span>
+              <strong class="ninja-cell-val">${pub.status_servico === 'CONCLUIDO' ? '✅ Serviço Concluído' : (pub.status_servico === 'EM_NEGOCIACAO' ? '🤝 Em Negociação' : '🟢 Aberto para Propostas')}</strong>
+            </div>
+          </div>
+
+          <div class="ninja-rule-note">
+            🛡️ <strong>Regra dos 3 Ninjas:</strong> Apenas até 3 profissionais de confiança podem liberar este contato, garantindo atendimento focado e protegendo o morador contra dezenas de ligações.
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Reputação Ninja do Prestador de Serviços -->
+      ${(!isSolicitacao && pub.autor_tipo !== 'CIDADAO') ? `
+        <div class="ninja-reputation-card">
+          <div class="ninja-reputation-header">
+            <div class="ninja-rep-avatar">🛡️</div>
+            <div class="ninja-rep-info">
+              <h4>${escapeHtml(pub.autor_nome)} ${pub.autor_verificado ? '<span class="badge-ninja-verificado">🛡️ Prestador Verificado</span>' : ''}</h4>
+              <div class="ninja-stars-row">
+                <span class="ninja-stars">★★★★★</span>
+                <strong>${parseFloat(pub.autor_nota_media || 5.0).toFixed(1)} / 5.0</strong>
+                <small>(${pub.autor_total_avaliacoes || 0} avaliações da comunidade)</small>
+              </div>
+              <div class="ninja-orders-count">
+                🔨 <strong>${pub.autor_servicos_concluidos || 0}</strong> serviços realizados com sucesso no PontoCom
+              </div>
+            </div>
+          </div>
+        </div>
+      ` : ''}
 
       <!-- Informações e Contatos (Sem texto branco no Dark Mode) -->
       <div class="details-info-card">
@@ -896,14 +995,103 @@ async function openDetailsModal(pubId) {
       ${(!isUnlocked && !isOwner) ? `
         <div class="details-unlock-banner">
           <div class="details-unlock-title">
-            <span>🔒 Contato Direto & Chat Protegidos</span>
+            <span>🔒 Contato Direto & Chat Protegidos (5 Tokens)</span>
           </div>
           <div class="details-unlock-desc">
-            Para conversar com ${isSolicitacao ? 'o morador' : 'o prestador'} no Chat e liberar o WhatsApp e telefone completo, aplique <strong>5.00 Tokens</strong> da sua carteira.
+            ${isSolicitacao 
+              ? (isEsgotado 
+                  ? 'Este pedido atingiu o limite de 3 prestadores do GetNinjas. Não é mais possível desbloquear este contato.' 
+                  : `Restam <strong>${vagasRestantes} vagas</strong> para envio de proposta. Desbloqueie com 5 Tokens para conversar no chat, ver telefone completo e enviar orçamento formal.`)
+              : 'Para conversar com o anunciante no Chat e liberar o WhatsApp e telefone completo, aplique 5.00 Tokens da sua carteira.'}
           </div>
-          <button onclick="unlockContactForPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; padding:10px 14px; font-weight:700;">
-            🔓 Liberar Contato & Chat (5 Tokens)
+          ${!isEsgotado ? `
+            <button onclick="unlockContactForPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; padding:10px 14px; font-weight:700;">
+              🔓 Liberar Contato & Vaga GetNinjas (5 Tokens)
+            </button>
+          ` : `
+            <div class="badge-esgotado-notice">
+              🔴 Limite de 3 prestadores já atingido para este pedido.
+            </div>
+          `}
+        </div>
+      ` : ''}
+
+      <!-- Ação de Enviar Orçamento Formal para Prestador com Contato Desbloqueado -->
+      ${(isSolicitacao && isUnlocked && !isOwner) ? `
+        <div class="ninja-action-box">
+          <button onclick="openPropostaModal(${pub.id})" class="btn-primary" style="background:#2563eb; width:100%; justify-content:center; padding:12px 16px; font-weight:700; font-size:0.95rem;">
+            📋 Enviar Orçamento Formal ao Cliente (GetNinjas)
           </button>
+        </div>
+      ` : ''}
+
+      <!-- Visualização da Própria Proposta Enviada (Prestador) -->
+      ${(isSolicitacao && !isOwner && data.propostas && data.propostas.length > 0) ? `
+        <div class="ninja-my-proposta-card">
+          <div class="my-proposta-title">
+            <span>📋 Seu Orçamento Formal Enviado:</span>
+            <span class="badge-proposta-status ${data.propostas[0].status.toLowerCase()}">${data.propostas[0].status}</span>
+          </div>
+          <div class="my-proposta-val">Valor: <strong>R$ ${parseFloat(data.propostas[0].valor).toFixed(2)}</strong> | Prazo: <strong>${escapeHtml(data.propostas[0].prazo_estimado)}</strong></div>
+          <p class="my-proposta-desc">${escapeHtml(data.propostas[0].descricao)}</p>
+          <button onclick="openPropostaModal(${pub.id})" class="btn-outline btn-sm" style="margin-top:6px;">
+            ✏️ Editar / Atualizar Orçamento
+          </button>
+        </div>
+      ` : ''}
+
+      <!-- Lista de Orçamentos Recebidos pelo Morador (Cliente) -->
+      ${(isSolicitacao && isOwner) ? `
+        <div class="ninja-propostas-section">
+          <h4 class="ninja-section-title">📋 Propostas de Orçamento Recebidas (${data.propostas ? data.propostas.length : 0}/${maxVagas})</h4>
+          ${(!data.propostas || data.propostas.length === 0) ? `
+            <div class="ninja-empty-propostas">
+              <p>Nenhuma proposta formal enviada até o momento. Prestadores que liberarem seu contato enviarão valores e prazos detalhados aqui.</p>
+            </div>
+          ` : `
+            <div class="ninja-propostas-list">
+              ${data.propostas.map(prop => `
+                <div class="proposta-card ${prop.status === 'ACEITA' ? 'aceita' : ''}">
+                  <div class="proposta-card-header">
+                    <div>
+                      <strong>${escapeHtml(prop.prestador_nome)}</strong>
+                      <span class="proposta-rep">⭐ ${parseFloat(prop.prestador_nota || 5.0).toFixed(1)} (${prop.prestador_servicos || 0} serviços)</span>
+                      ${prop.prestador_verificado ? '<span class="badge-ninja-verificado-sm">🛡️ Verificado</span>' : ''}
+                    </div>
+                    <div class="proposta-valor-tag">
+                      R$ ${parseFloat(prop.valor).toFixed(2)}
+                    </div>
+                  </div>
+                  <div class="proposta-prazo">
+                    ⏱️ <strong>Prazo:</strong> ${escapeHtml(prop.prazo_estimado)}
+                  </div>
+                  <div class="proposta-desc">
+                    ${escapeHtml(prop.descricao)}
+                  </div>
+                  <div class="proposta-card-footer">
+                    ${prop.status === 'PENDENTE' ? `
+                      <button onclick="aceitarProposta(${pub.id}, ${prop.id})" class="btn-primary btn-sm" style="background:#16a34a; border-color:#16a34a;">
+                        ✅ Aceitar Este Orçamento
+                      </button>
+                    ` : (prop.status === 'ACEITA' ? `
+                      <div class="aceita-actions-wrap">
+                        <span class="badge-proposta-status aceita">🎉 Orçamento Aceito</span>
+                        ${!data.avaliacaoExistente ? `
+                          <button onclick="openAvaliacaoModal(${pub.id}, ${prop.id_prestador}, '${escapeAttr(prop.prestador_nome)}')" class="btn-primary btn-sm" style="background:#f59e0b; border-color:#f59e0b; color:#fff;">
+                            ⭐ Avaliar Prestador
+                          </button>
+                        ` : `
+                          <span class="badge-proposta-status avaliado">⭐ Avaliado (${data.avaliacaoExistente.nota}★)</span>
+                        `}
+                      </div>
+                    ` : `
+                      <span class="badge-proposta-status recusada">Dispensado</span>
+                    `)}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `}
         </div>
       ` : ''}
 
@@ -987,6 +1175,8 @@ function handleModalOverlayClick(event, modalId) {
     if (modalId === 'authModal') closeAuthModal();
     if (modalId === 'editPubModal') closeEditModal();
     if (modalId === 'walletModal') closeWalletModal();
+    if (modalId === 'propostaModal') closePropostaModal();
+    if (modalId === 'avaliacaoModal') closeAvaliacaoModal();
   }
 }
 
@@ -1298,6 +1488,13 @@ function toggleBoostSelection(isBoost) {
   }
 }
 
+function handleCategoryChange(cat) {
+  const ninjaFields = document.getElementById('getNinjasRequestFields');
+  if (ninjaFields) {
+    ninjaFields.style.display = (cat === 'SOLICITACAO') ? 'block' : 'none';
+  }
+}
+
 function setNewPubType(type) {
   const btnSolicitacao = document.getElementById('btnTypeSolicitacao');
   const btnOferta = document.getElementById('btnTypeOferta');
@@ -1308,17 +1505,19 @@ function setNewPubType(type) {
   const lblTitulo = document.getElementById('lblNewPubTitulo');
   const hintTitulo = document.getElementById('hintNewPubTitulo');
   const roleBadge = document.getElementById('newPubRoleBadge');
+  const ninjaFields = document.getElementById('getNinjasRequestFields');
 
   if (type === 'SOLICITACAO') {
     if (btnSolicitacao) btnSolicitacao.classList.add('active');
     if (btnOferta) btnOferta.classList.remove('active');
-    if (heading) heading.innerText = '🙋 Solicitar Serviço na Região';
-    if (subheading) subheading.innerText = 'Descreva o reparo ou serviço que você precisa em sua residência para que profissionais locais entrem em contato.';
+    if (heading) heading.innerText = '🙋 Solicitar Serviço na Região (GetNinjas)';
+    if (subheading) subheading.innerText = 'Descreva o reparo ou serviço que você precisa em sua residência para receber até 3 orçamentos de profissionais locais.';
     if (selectCat) selectCat.value = 'SOLICITACAO';
     if (lblTitulo) lblTitulo.innerText = 'O que você precisa consertar ou contratar? *';
     if (inputTitulo) inputTitulo.placeholder = 'Ex: Preciso de eletricista para trocar padrão e disjuntores';
     if (hintTitulo) hintTitulo.innerText = 'Diga qual serviço você está buscando (eletricista, encanador, pedreiro, etc.)';
     if (roleBadge) roleBadge.innerText = 'MORADOR / PEDIDO';
+    if (ninjaFields) ninjaFields.style.display = 'block';
   } else {
     if (btnSolicitacao) btnSolicitacao.classList.remove('active');
     if (btnOferta) btnOferta.classList.add('active');
@@ -1329,6 +1528,7 @@ function setNewPubType(type) {
     if (inputTitulo) inputTitulo.placeholder = 'Ex: Eletricista Residencial e Comercial 24 Horas';
     if (hintTitulo) hintTitulo.innerText = 'Dê um título claro e objetivo para a comunidade.';
     if (roleBadge) roleBadge.innerText = state.user?.tipo || 'ORGANIZAÇÃO';
+    if (ninjaFields) ninjaFields.style.display = 'none';
   }
 }
 
@@ -1361,6 +1561,10 @@ async function submitNewPublication(e) {
   const data_fim = document.getElementById('newPubDataFim').value;
   const contato_whatsapp = document.getElementById('newPubWhatsapp').value;
   const imagem_url = document.getElementById('newPubImagem').value;
+
+  const urgencia = document.getElementById('newPubUrgencia')?.value || 'SEMANA';
+  const faixa_orcamento = document.getElementById('newPubFaixaOrcamento')?.value || 'A combinar';
+  const preferencia_contato = document.getElementById('newPubPreferenciaContato')?.value || 'CHAT';
 
   if (new Date(data_fim) < new Date(data_inicio)) {
     showToast('A data de término não pode ser anterior à data de início.', 'error');
@@ -1400,7 +1604,11 @@ async function submitNewPublication(e) {
         imagem_url,
         latitude: state.coords.lat,
         longitude: state.coords.lng,
-        impulsionar: isBoost
+        impulsionar: isBoost,
+        urgencia,
+        faixa_orcamento,
+        preferencia_contato,
+        limite_propostas: 3
       })
     });
 
@@ -2059,6 +2267,15 @@ async function unlockContactForPublication(pubId, actionAfter = null) {
     const data = await res.json();
 
     if (!res.ok) {
+      if (data.limiteAtingido) {
+        await showCustomDialog({
+          title: '🔴 Limite de Vagas Atingido (GetNinjas)',
+          message: data.error,
+          confirmText: 'Entendido',
+          cancelText: 'Fechar'
+        });
+        return false;
+      }
       if (data.saldoAtual !== undefined) {
         const querRecarregar = await showCustomDialog({
           title: 'Saldo Insuficiente de Tokens',
@@ -2616,5 +2833,177 @@ async function startChatWithUser(targetUserId, pubId, authorName, pubTitle) {
     await openConversation(data.conversa.id);
   } catch (err) {
     showToast(`Erro ao abrir conversa: ${err.message}`, 'error');
+  }
+}
+
+// ==========================================================================
+// DIFERENCIAIS GETNINJAS: ORÇAMENTOS FORMAIS E AVALIAÇÃO DE PRESTADORES
+// ==========================================================================
+
+function openPropostaModal(pubId) {
+  const modal = document.getElementById('propostaModal');
+  if (!modal) return;
+  document.getElementById('propostaPubId').value = pubId;
+  document.getElementById('propostaValor').value = '';
+  document.getElementById('propostaPrazo').value = '';
+  document.getElementById('propostaDescricao').value = '';
+  document.body.classList.add('modal-open');
+  modal.classList.add('active');
+}
+
+function closePropostaModal() {
+  const modal = document.getElementById('propostaModal');
+  if (modal) modal.classList.remove('active');
+  document.body.classList.remove('modal-open');
+}
+
+async function submitPropostaOrcamento(e) {
+  e.preventDefault();
+  if (!state.token) {
+    showToast('Conecte-se para enviar uma proposta de orçamento.', 'info');
+    return;
+  }
+
+  const pubId = document.getElementById('propostaPubId').value;
+  const valor = document.getElementById('propostaValor').value;
+  const prazo_estimado = document.getElementById('propostaPrazo').value;
+  const descricao = document.getElementById('propostaDescricao').value;
+
+  try {
+    const res = await fetch(`${state.apiBase}/publicacoes/${pubId}/propostas`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${state.token}`
+      },
+      body: JSON.stringify({ valor, prazo_estimado, descricao })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    showToast(data.message, 'success');
+    playNotificationChime();
+    closePropostaModal();
+
+    // Recarregar detalhes para atualizar a exibição do orçamento
+    await openDetailsModal(pubId);
+    loadFeed(false);
+  } catch (err) {
+    showToast(`Erro ao enviar orçamento: ${err.message}`, 'error');
+  }
+}
+
+async function aceitarProposta(pubId, propostaId) {
+  if (!state.token) return;
+  const confirmou = await showCustomDialog({
+    title: '✅ Aceitar Orçamento',
+    message: 'Tem certeza que deseja aceitar esta proposta formal de orçamento? As demais propostas concorrentes serão dispensadas.',
+    confirmText: 'Sim, Aceitar Orçamento',
+    cancelText: 'Cancelar'
+  });
+
+  if (!confirmou) return;
+
+  try {
+    const res = await fetch(`${state.apiBase}/publicacoes/${pubId}/propostas/${propostaId}/aceitar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${state.token}`
+      }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    showToast(data.message, 'success');
+    playNotificationChime();
+
+    await openDetailsModal(pubId);
+    loadFeed(false);
+  } catch (err) {
+    showToast(`Erro ao aceitar orçamento: ${err.message}`, 'error');
+  }
+}
+
+function openAvaliacaoModal(pubId, prestadorId, prestadorNome) {
+  const modal = document.getElementById('avaliacaoModal');
+  if (!modal) return;
+  document.getElementById('avaliacaoPubId').value = pubId;
+  document.getElementById('avaliacaoPrestadorId').value = prestadorId;
+  document.getElementById('avaliacaoModalTitle').innerText = `⭐ Avaliar ${prestadorNome || 'Prestador'}`;
+  document.getElementById('avaliacaoComentario').value = '';
+  setStarRating(5);
+  document.body.classList.add('modal-open');
+  modal.classList.add('active');
+}
+
+function closeAvaliacaoModal() {
+  const modal = document.getElementById('avaliacaoModal');
+  if (modal) modal.classList.remove('active');
+  document.body.classList.remove('modal-open');
+}
+
+function setStarRating(nota) {
+  const inputNota = document.getElementById('avaliacaoNota');
+  if (inputNota) inputNota.value = nota;
+
+  const stars = document.querySelectorAll('#starsPicker .star-item');
+  stars.forEach((star, index) => {
+    if (index < nota) {
+      star.classList.add('active');
+    } else {
+      star.classList.remove('active');
+    }
+  });
+
+  const labelEl = document.getElementById('starRatingLabel');
+  if (labelEl) {
+    const labels = {
+      1: '1.0 - Muito Ruim 😞',
+      2: '2.0 - Regular 😐',
+      3: '3.0 - Bom 🙂',
+      4: '4.0 - Muito Bom! 😊',
+      5: '5.0 - Excelente! ⭐⭐⭐⭐⭐'
+    };
+    labelEl.innerText = labels[nota] || `${nota}.0`;
+  }
+}
+
+async function submitAvaliacaoPrestador(e) {
+  e.preventDefault();
+  if (!state.token) {
+    showToast('Conecte-se para enviar uma avaliação.', 'info');
+    return;
+  }
+
+  const pubId = document.getElementById('avaliacaoPubId').value;
+  const prestadorId = document.getElementById('avaliacaoPrestadorId').value;
+  const nota = document.getElementById('avaliacaoNota').value;
+  const comentario = document.getElementById('avaliacaoComentario').value;
+
+  try {
+    const res = await fetch(`${state.apiBase}/publicacoes/${pubId}/avaliar`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${state.token}`
+      },
+      body: JSON.stringify({
+        id_prestador: prestadorId,
+        nota,
+        comentario
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    showToast(data.message, 'success');
+    playNotificationChime();
+    closeAvaliacaoModal();
+
+    await openDetailsModal(pubId);
+    loadFeed(false);
+  } catch (err) {
+    showToast(`Erro ao enviar avaliação: ${err.message}`, 'error');
   }
 }

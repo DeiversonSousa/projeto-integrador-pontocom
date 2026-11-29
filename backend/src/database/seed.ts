@@ -24,17 +24,21 @@ async function runSeed() {
     const senhaPadrao = await bcrypt.hash('123456', 10);
     const senhaAdmin = await bcrypt.hash('admin123', 10);
 
-    // 3. Usuários (Admin, Organizações, Cidadão) com saldo de Cash
+    // 3. Usuários (Admin, Organizações, Cidadão) com saldo de Cash e Reputação GetNinjas
     const resUsuarios = await query(`
-      INSERT INTO usuarios (nome, email, senha_hash, tipo, telefone, documento, endereco_texto, latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse, saldo_cash)
+      INSERT INTO usuarios (nome, email, senha_hash, tipo, telefone, documento, endereco_texto, latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse, saldo_cash, verificado, servicos_concluidos, nota_media, total_avaliacoes)
       VALUES
-        ('Administrador do Portal', 'admin@fatesg.senai.br', $1, 'ADMIN', '(62) 3219-1000', '00000000000', 'SENAI FATESG - Setor Leste Universitário', -16.6799, -49.2550, 20.0, 50, ARRAY['SERVICO', 'PROMOCAO', 'SOCIAL'], 250.00),
-        ('Hemocentro de Goiás', 'hemocentro@goias.gov.br', $2, 'ORGANIZACAO', '(62) 3201-4570', '01234567000189', 'Av. Anhanguera, 5195 - Setor Coimbra, Goiânia - GO', -16.6789, -49.2435, 15.0, 10, ARRAY['SOCIAL'], 100.00),
-        ('Marcos Eletricista 24h', 'marcos.eletricista@gmail.com', $2, 'ORGANIZACAO', '(62) 98888-1122', '12345678901', 'Rua 20, Setor Central, Goiânia - GO', -16.6850, -49.2590, 10.0, 10, ARRAY['SERVICO'], 75.00),
-        ('Barbearia Estilo Nobre', 'barbearia.estilo@gmail.com', $2, 'ORGANIZACAO', '(62) 99999-3344', '98765432000145', 'Rua 227, Setor Leste Universitário, Goiânia - GO', -16.6740, -49.2480, 10.0, 10, ARRAY['PROMOCAO'], 60.00),
-        ('Lucas Silva (Morador)', 'morador@cidadao.com', $2, 'CIDADAO', '(62) 98111-2233', '77788899900', 'Praça Universitária, Setor Leste Universitário', -16.6770, -49.2450, 5.0, 5, ARRAY['SERVICO', 'PROMOCAO', 'SOCIAL'], 50.00)
+        ('Administrador do Portal', 'admin@fatesg.senai.br', $1, 'ADMIN', '(62) 3219-1000', '00000000000', 'SENAI FATESG - Setor Leste Universitário', -16.6799, -49.2550, 20.0, 50, ARRAY['SERVICO', 'PROMOCAO', 'SOCIAL'], 250.00, TRUE, 45, 5.00, 30),
+        ('Hemocentro de Goiás', 'hemocentro@goias.gov.br', $2, 'ORGANIZACAO', '(62) 3201-4570', '01234567000189', 'Av. Anhanguera, 5195 - Setor Coimbra, Goiânia - GO', -16.6789, -49.2435, 15.0, 10, ARRAY['SOCIAL'], 100.00, TRUE, 120, 4.90, 85),
+        ('Marcos Eletricista 24h', 'marcos.eletricista@gmail.com', $2, 'ORGANIZACAO', '(62) 98888-1122', '12345678901', 'Rua 20, Setor Central, Goiânia - GO', -16.6850, -49.2590, 10.0, 10, ARRAY['SERVICO'], 75.00, TRUE, 38, 4.95, 24),
+        ('Barbearia Estilo Nobre', 'barbearia.estilo@gmail.com', $2, 'ORGANIZACAO', '(62) 99999-3344', '98765432000145', 'Rua 227, Setor Leste Universitário, Goiânia - GO', -16.6740, -49.2480, 10.0, 10, ARRAY['PROMOCAO'], 60.00, TRUE, 92, 4.88, 60),
+        ('Lucas Silva (Morador)', 'morador@cidadao.com', $2, 'CIDADAO', '(62) 98111-2233', '77788899900', 'Praça Universitária, Setor Leste Universitário', -16.6770, -49.2450, 5.0, 5, ARRAY['SERVICO', 'PROMOCAO', 'SOCIAL'], 50.00, TRUE, 5, 5.00, 3)
       ON CONFLICT (email) DO UPDATE SET
-        nome = EXCLUDED.nome
+        nome = EXCLUDED.nome,
+        verificado = EXCLUDED.verificado,
+        servicos_concluidos = EXCLUDED.servicos_concluidos,
+        nota_media = EXCLUDED.nota_media,
+        total_avaliacoes = EXCLUDED.total_avaliacoes
       RETURNING id, email, tipo;
     `, [senhaAdmin, senhaPadrao]);
 
@@ -70,7 +74,8 @@ async function runSeed() {
       INSERT INTO publicacoes (
         titulo, descricao, categoria_chave, endereco, bairro, cidade, estado,
         latitude, longitude, data_inicio, data_fim, contato_telefone, contato_whatsapp,
-        contato_email, imagem_url, status, destaque, destaque_ate, id_autor
+        contato_email, imagem_url, status, destaque, destaque_ate, id_autor,
+        urgencia, faixa_orcamento, preferencia_contato, limite_propostas, status_servico
       )
       VALUES
         (
@@ -92,7 +97,12 @@ async function runSeed() {
           'APROVADO',
           TRUE,
           $3,
-          $4
+          $4,
+          'SEMANA',
+          'A combinar',
+          'WHATSAPP',
+          3,
+          'ABERTO'
         ),
         (
           'Eletricista Residencial e Comercial 24 Horas',
@@ -113,7 +123,12 @@ async function runSeed() {
           'APROVADO',
           TRUE,
           $3,
-          $5
+          $5,
+          'URGENTE',
+          'A combinar',
+          'CHAT',
+          3,
+          'ABERTO'
         ),
         (
           'Corte Masculino + Barba com 30% OFF',
@@ -134,7 +149,12 @@ async function runSeed() {
           'APROVADO',
           FALSE,
           NULL,
-          $7
+          $7,
+          'SEMANA',
+          'Até R$ 150',
+          'WHATSAPP',
+          3,
+          'ABERTO'
         ),
         (
           'Mutirão Comunitário de Coleta e Reciclagem Eletrônica',
@@ -155,7 +175,12 @@ async function runSeed() {
           'APROVADO',
           FALSE,
           NULL,
-          $4
+          $4,
+          'SEMANA',
+          'A combinar',
+          'LIGACAO',
+          3,
+          'ABERTO'
         ),
         (
           'Aulas Comunitárias Gratuitas de Informática Básica',
@@ -176,7 +201,12 @@ async function runSeed() {
           'PENDENTE',
           FALSE,
           NULL,
-          $4
+          $4,
+          'PESQUISA',
+          'A combinar',
+          'CHAT',
+          3,
+          'ABERTO'
         ),
         (
           'Preciso de Eletricista para Troca de Disjuntores e Fiação',
@@ -197,13 +227,20 @@ async function runSeed() {
           'APROVADO',
           FALSE,
           NULL,
-          $8
+          $8,
+          'URGENTE',
+          'R$ 150 a R$ 500',
+          'CHAT',
+          3,
+          'EM_NEGOCIACAO'
         )
       RETURNING id, titulo;
     `, [agora, trintaDiasDepois, seteDiasDepois, idHemocentro, idEletricista, cincoDiasDepois, idBarbearia, idLucas]);
 
     // 6. Inserir Conversa e Mensagens Iniciais de Demonstração (Lucas com Marcos Eletricista)
     const idPubEletricista = pubRes.rows[1]?.id;
+    const idPubSolicitacao = pubRes.rows[5]?.id;
+
     if (idPubEletricista && idLucas && idEletricista) {
       const convRes = await query(`
         INSERT INTO conversas (id_publicacao, id_cidadao, id_anunciante)
@@ -224,7 +261,33 @@ async function runSeed() {
       }
     }
 
-    console.log('✅ Seed executado com sucesso! Usuários, publicações com destaques e chat inicial criados.');
+    // 7. Demonstração de Proposta GetNinjas e Avaliação
+    if (idPubSolicitacao && idEletricista && idLucas) {
+      // Marcos desbloqueou a solicitação de Lucas
+      await query(`
+        INSERT INTO contatos_desbloqueados (id_usuario, id_publicacao)
+        VALUES ($1, $2)
+        ON CONFLICT (id_usuario, id_publicacao) DO NOTHING;
+      `, [idEletricista, idPubSolicitacao]);
+
+      // Marcos enviou proposta formal de orçamento
+      await query(`
+        INSERT INTO propostas_orcamento (id_publicacao, id_prestador, valor, prazo_estimado, descricao, status)
+        VALUES ($1, $2, 180.00, 'Hoje até 17h ou amanhã cedo', 'Inspeção completa do quadro geral, substituição dos 2 disjuntores DIN e balanceamento de carga. Disjuntores inclusos.', 'PENDENTE')
+        ON CONFLICT DO NOTHING;
+      `, [idPubSolicitacao, idEletricista]);
+
+      // Avaliação prévia de Lucas para Marcos Eletricista
+      if (idPubEletricista) {
+        await query(`
+          INSERT INTO avaliacoes_prestador (id_publicacao, id_avaliador, id_prestador, nota, comentario)
+          VALUES ($1, $2, $3, 5, 'Excelente atendimento! Chegou em 30 minutos, resolveu o problema do disjuntor com muito profissionalismo e preço justo. Super recomendo!')
+          ON CONFLICT DO NOTHING;
+        `, [idPubEletricista, idLucas, idEletricista]);
+      }
+    }
+
+    console.log('✅ Seed executado com sucesso! Usuários, publicações com destaques, chat e diferenciais GetNinjas criados.');
   } catch (error) {
     console.error('❌ Erro no seed:', error);
     process.exit(1);

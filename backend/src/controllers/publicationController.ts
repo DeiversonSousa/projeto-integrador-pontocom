@@ -20,6 +20,43 @@ async function ensureTables(): Promise<void> {
       INSERT INTO categorias (chave, nome, descricao, cor_badge, icone)
       VALUES ('SOLICITACAO', 'Pedidos de Moradores', 'Solicitações de serviços, reparos e orçamentos feitas por cidadãos', '#8B5CF6', 'hand')
       ON CONFLICT (chave) DO NOTHING;
+
+      ALTER TABLE publicacoes 
+        ADD COLUMN IF NOT EXISTS urgencia VARCHAR(50) DEFAULT 'SEMANA',
+        ADD COLUMN IF NOT EXISTS faixa_orcamento VARCHAR(100) DEFAULT 'A combinar',
+        ADD COLUMN IF NOT EXISTS preferencia_contato VARCHAR(50) DEFAULT 'CHAT',
+        ADD COLUMN IF NOT EXISTS limite_propostas INT DEFAULT 3,
+        ADD COLUMN IF NOT EXISTS status_servico VARCHAR(50) DEFAULT 'ABERTO';
+
+      ALTER TABLE usuarios
+        ADD COLUMN IF NOT EXISTS verificado BOOLEAN DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS servicos_concluidos INT DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS nota_media NUMERIC(3, 2) DEFAULT 5.00,
+        ADD COLUMN IF NOT EXISTS total_avaliacoes INT DEFAULT 0;
+
+      CREATE TABLE IF NOT EXISTS propostas_orcamento (
+        id SERIAL PRIMARY KEY,
+        id_publicacao INT NOT NULL REFERENCES publicacoes(id) ON DELETE CASCADE,
+        id_prestador INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        valor NUMERIC(10, 2) NOT NULL,
+        prazo_estimado VARCHAR(100) NOT NULL,
+        descricao TEXT NOT NULL,
+        status VARCHAR(50) DEFAULT 'PENDENTE',
+        criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_propostas_publicacao ON propostas_orcamento(id_publicacao);
+      CREATE INDEX IF NOT EXISTS idx_propostas_prestador ON propostas_orcamento(id_prestador);
+
+      CREATE TABLE IF NOT EXISTS avaliacoes_prestador (
+        id SERIAL PRIMARY KEY,
+        id_publicacao INT REFERENCES publicacoes(id) ON DELETE SET NULL,
+        id_avaliador INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        id_prestador INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nota INT NOT NULL CHECK (nota >= 1 AND nota <= 5),
+        comentario TEXT,
+        criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_avaliacoes_prestador ON avaliacoes_prestador(id_prestador);
     `);
     tablesEnsured = true;
   } catch (e) {
@@ -78,7 +115,12 @@ export class PublicationController {
           p.contato_telefone, p.contato_whatsapp, p.contato_email,
           p.imagem_url, p.status, p.destaque, p.destaque_ate, p.editado_em, p.criado_em,
           p.id_autor,
+          p.urgencia, p.faixa_orcamento, p.preferencia_contato, p.limite_propostas, p.status_servico,
           u.nome AS autor_nome, u.tipo AS autor_tipo,
+          u.verificado AS autor_verificado, u.servicos_concluidos AS autor_servicos_concluidos,
+          u.nota_media AS autor_nota_media, u.total_avaliacoes AS autor_total_avaliacoes,
+          (SELECT COUNT(*)::int FROM contatos_desbloqueados cd WHERE cd.id_publicacao = p.id) AS total_desbloqueios,
+          (SELECT COUNT(*)::int FROM propostas_orcamento po WHERE po.id_publicacao = p.id) AS total_propostas,
           calcular_distancia_km(p.latitude, p.longitude, $1, $2) AS distancia_km,
           ${req.user ? `(EXISTS (SELECT 1 FROM contatos_desbloqueados cd WHERE cd.id_usuario = ${req.user.id} AND cd.id_publicacao = p.id) OR p.id_autor = ${req.user.id} OR '${req.user.tipo}' = 'ADMIN')` : 'FALSE'} AS contato_desbloqueado
         FROM publicacoes p
@@ -127,6 +169,10 @@ export class PublicationController {
           p.*,
           c.nome AS categoria_nome, c.cor_badge, c.icone AS categoria_icone,
           u.nome AS autor_nome, u.email AS autor_email, u.telefone AS autor_telefone,
+          u.verificado AS autor_verificado, u.servicos_concluidos AS autor_servicos_concluidos,
+          u.nota_media AS autor_nota_media, u.total_avaliacoes AS autor_total_avaliacoes,
+          (SELECT COUNT(*)::int FROM contatos_desbloqueados cd WHERE cd.id_publicacao = p.id) AS total_desbloqueios,
+          (SELECT COUNT(*)::int FROM propostas_orcamento po WHERE po.id_publicacao = p.id) AS total_propostas,
           calcular_distancia_km(p.latitude, p.longitude, $2, $3) AS distancia_km
         FROM publicacoes p
         JOIN categorias c ON p.categoria_chave = c.chave
@@ -144,6 +190,9 @@ export class PublicationController {
       // Checar se o usuário atual favoritou e se desbloqueou contato
       let favoritado = false;
       let contatoDesbloqueado = false;
+      let propostas: any[] = [];
+      let avaliacaoExistente: any = null;
+
       if (req.user) {
         const favRes = await query(
           'SELECT 1 FROM favoritos WHERE id_usuario = $1 AND id_publicacao = $2',
@@ -155,12 +204,44 @@ export class PublicationController {
         const isAdmin = req.user.tipo === 'ADMIN';
         if (isAuthor || isAdmin) {
           contatoDesbloqueado = true;
+          // Autor e admin visualizam todas as propostas formais recebidas
+          const propRes = await query(`
+            SELECT 
+              po.*,
+              u.nome AS prestador_nome, u.telefone AS prestador_telefone,
+              u.nota_media AS prestador_nota, u.servicos_concluidos AS prestador_servicos,
+              u.verificado AS prestador_verificado
+            FROM propostas_orcamento po
+            JOIN usuarios u ON po.id_prestador = u.id
+            WHERE po.id_publicacao = $1
+            ORDER BY po.criado_em DESC
+          `, [id]);
+          propostas = propRes.rows;
+
+          const avalRes = await query(`
+            SELECT * FROM avaliacoes_prestador 
+            WHERE id_publicacao = $1 AND id_avaliador = $2
+          `, [id, req.user.id]);
+          avaliacaoExistente = avalRes.rows[0] || null;
         } else {
           const unlockRes = await query(
             'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
             [req.user.id, id]
           );
           contatoDesbloqueado = unlockRes.rowCount !== null && unlockRes.rowCount > 0;
+
+          // Prestador visualiza a própria proposta enviada (se houver)
+          const propRes = await query(`
+            SELECT 
+              po.*,
+              u.nome AS prestador_nome, u.telefone AS prestador_telefone,
+              u.nota_media AS prestador_nota, u.servicos_concluidos AS prestador_servicos,
+              u.verificado AS prestador_verificado
+            FROM propostas_orcamento po
+            JOIN usuarios u ON po.id_prestador = u.id
+            WHERE po.id_publicacao = $1 AND po.id_prestador = $2
+          `, [id, req.user.id]);
+          propostas = propRes.rows;
         }
       }
 
@@ -169,7 +250,9 @@ export class PublicationController {
       res.json({
         publicacao: pub,
         favoritado,
-        contatoDesbloqueado
+        contatoDesbloqueado,
+        propostas,
+        avaliacaoExistente
       });
     } catch (error: any) {
       console.error('Erro ao buscar publicação:', error);
@@ -203,7 +286,11 @@ export class PublicationController {
         contato_whatsapp,
         contato_email,
         imagem_url,
-        impulsionar
+        impulsionar,
+        urgencia = 'SEMANA',
+        faixa_orcamento = 'A combinar',
+        preferencia_contato = 'CHAT',
+        limite_propostas = 3
       } = req.body;
 
       if (!titulo || !descricao || !categoria_chave || !endereco || latitude === undefined || longitude === undefined || !data_inicio || !data_fim) {
@@ -254,9 +341,9 @@ export class PublicationController {
           titulo, descricao, categoria_chave, endereco, bairro, cidade, estado,
           latitude, longitude, data_inicio, data_fim, contato_telefone,
           contato_whatsapp, contato_email, imagem_url, status, id_autor,
-          destaque, destaque_ate
+          destaque, destaque_ate, urgencia, faixa_orcamento, preferencia_contato, limite_propostas, status_servico
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 'ABERTO')
         RETURNING *;
       `, [
         titulo,
@@ -277,7 +364,11 @@ export class PublicationController {
         statusInicial,
         req.user.id,
         querImpulsionar,
-        querImpulsionar ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) : null
+        querImpulsionar ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) : null,
+        urgencia,
+        faixa_orcamento,
+        preferencia_contato,
+        parseInt(String(limite_propostas), 10) || 3
       ]);
 
       const novaPub = insertRes.rows[0];
@@ -725,6 +816,25 @@ export class PublicationController {
         return;
       }
 
+      // Regra dos 3 Ninjas do GetNinjas: Limite máximo de contatos concorrentes para pedidos de moradores
+      if (pub.categoria_chave === 'SOLICITACAO') {
+        const countRes = await query(
+          'SELECT COUNT(*)::int AS total FROM contatos_desbloqueados WHERE id_publicacao = $1',
+          [pubId]
+        );
+        const totalUnlocks = countRes.rows[0]?.total || 0;
+        const maxVagas = pub.limite_propostas || 3;
+        if (totalUnlocks >= maxVagas) {
+          res.status(400).json({
+            error: `Limite de ${maxVagas} prestadores concorrentes atingido para este pedido de morador (Regra dos 3 Ninjas do GetNinjas). As vagas para envio de orçamento foram esgotadas.`,
+            limiteAtingido: true,
+            totalUnlocks,
+            maxVagas
+          });
+          return;
+        }
+      }
+
       const custoTokens = 5.00;
 
       // Buscar saldo atualizado do usuário
@@ -771,6 +881,295 @@ export class PublicationController {
     } catch (error: any) {
       console.error('Erro ao desbloquear contato:', error);
       res.status(500).json({ error: 'Erro interno ao desbloquear contato com tokens.' });
+    }
+  }
+
+  /**
+   * Enviar Proposta Formal de Orçamento (GetNinjas)
+   */
+  static async enviarProposta(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      await ensureTables();
+      if (!req.user) {
+        res.status(401).json({ error: 'Não autenticado.' });
+        return;
+      }
+
+      const pubId = parseInt(String(req.params.id), 10);
+      const { valor, prazo_estimado, descricao } = req.body;
+
+      if (!valor || !prazo_estimado || !descricao) {
+        res.status(400).json({ error: 'Informe valor (R$), prazo estimado e descrição detalhada da proposta.' });
+        return;
+      }
+
+      const numValor = parseFloat(valor);
+      if (isNaN(numValor) || numValor <= 0) {
+        res.status(400).json({ error: 'Valor da proposta inválido.' });
+        return;
+      }
+
+      const pubRes = await query('SELECT * FROM publicacoes WHERE id = $1', [pubId]);
+      if (pubRes.rowCount === 0) {
+        res.status(404).json({ error: 'Publicação não encontrada.' });
+        return;
+      }
+
+      const pub = pubRes.rows[0];
+
+      // O prestador precisa ter desbloqueado o contato previamente (ou ser admin/autor)
+      const isAuthor = pub.id_autor === req.user.id;
+      const isAdmin = req.user.tipo === 'ADMIN';
+
+      if (!isAuthor && !isAdmin) {
+        const unlockRes = await query(
+          'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
+          [req.user.id, pubId]
+        );
+        if (unlockRes.rowCount === 0) {
+          res.status(403).json({ error: 'Você precisa liberar o contato com 5 Tokens antes de enviar um orçamento formal.' });
+          return;
+        }
+      }
+
+      // Inserir ou atualizar proposta
+      const propExistente = await query(
+        'SELECT id FROM propostas_orcamento WHERE id_publicacao = $1 AND id_prestador = $2',
+        [pubId, req.user.id]
+      );
+
+      let proposta;
+      if (propExistente.rowCount && propExistente.rowCount > 0) {
+        const updateRes = await query(`
+          UPDATE propostas_orcamento
+          SET valor = $1, prazo_estimado = $2, descricao = $3, status = 'PENDENTE'
+          WHERE id = $4
+          RETURNING *;
+        `, [numValor, prazo_estimado, descricao, propExistente.rows[0].id]);
+        proposta = updateRes.rows[0];
+      } else {
+        const insertRes = await query(`
+          INSERT INTO propostas_orcamento (id_publicacao, id_prestador, valor, prazo_estimado, descricao, status)
+          VALUES ($1, $2, $3, $4, $5, 'PENDENTE')
+          RETURNING *;
+        `, [pubId, req.user.id, numValor, prazo_estimado, descricao]);
+        proposta = insertRes.rows[0];
+      }
+
+      // Atualizar status do pedido para EM_NEGOCIACAO se for solicitação
+      await query(`UPDATE publicacoes SET status_servico = 'EM_NEGOCIACAO' WHERE id = $1 AND status_servico = 'ABERTO'`, [pubId]);
+
+      // Notificar autor do pedido via Socket
+      SocketService.transmitirUsuario(pub.id_autor, 'nova_proposta', {
+        idPublicacao: pubId,
+        tituloPublicacao: pub.titulo,
+        propostaId: proposta.id,
+        valor: numValor,
+        prestadorNome: req.user.nome
+      });
+
+      res.status(201).json({
+        message: '📋 Orçamento formal enviado com sucesso! O cliente foi notificado.',
+        proposta
+      });
+    } catch (error: any) {
+      console.error('Erro ao enviar proposta de orçamento:', error);
+      res.status(500).json({ error: 'Erro interno ao registrar proposta de orçamento.' });
+    }
+  }
+
+  /**
+   * Listar Propostas de Orçamento de uma publicação
+   */
+  static async listarPropostas(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      await ensureTables();
+      if (!req.user) {
+        res.status(401).json({ error: 'Não autenticado.' });
+        return;
+      }
+
+      const pubId = parseInt(String(req.params.id), 10);
+      const pubRes = await query('SELECT * FROM publicacoes WHERE id = $1', [pubId]);
+      if (pubRes.rowCount === 0) {
+        res.status(404).json({ error: 'Publicação não encontrada.' });
+        return;
+      }
+
+      const pub = pubRes.rows[0];
+      const isAuthor = pub.id_autor === req.user.id;
+      const isAdmin = req.user.tipo === 'ADMIN';
+
+      let sql = `
+        SELECT 
+          po.*,
+          u.nome AS prestador_nome, u.telefone AS prestador_telefone,
+          u.nota_media AS prestador_nota, u.servicos_concluidos AS prestador_servicos,
+          u.verificado AS prestador_verificado
+        FROM propostas_orcamento po
+        JOIN usuarios u ON po.id_prestador = u.id
+        WHERE po.id_publicacao = $1
+      `;
+      const params: any[] = [pubId];
+
+      if (!isAuthor && !isAdmin) {
+        sql += ` AND po.id_prestador = $2`;
+        params.push(req.user.id);
+      }
+
+      sql += ` ORDER BY po.criado_em DESC`;
+      const result = await query(sql, params);
+
+      res.json({
+        total: result.rowCount,
+        propostas: result.rows
+      });
+    } catch (error: any) {
+      console.error('Erro ao listar propostas:', error);
+      res.status(500).json({ error: 'Erro interno ao listar propostas.' });
+    }
+  }
+
+  /**
+   * Aceitar Proposta de Orçamento (Cliente aceita proposta do profissional)
+   */
+  static async aceitarProposta(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      await ensureTables();
+      if (!req.user) {
+        res.status(401).json({ error: 'Não autenticado.' });
+        return;
+      }
+
+      const pubId = parseInt(String(req.params.id), 10);
+      const propostaId = parseInt(String(req.params.propostaId), 10);
+
+      const pubRes = await query('SELECT * FROM publicacoes WHERE id = $1', [pubId]);
+      if (pubRes.rowCount === 0) {
+        res.status(404).json({ error: 'Publicação não encontrada.' });
+        return;
+      }
+
+      const pub = pubRes.rows[0];
+      const isAuthor = pub.id_autor === req.user.id;
+      const isAdmin = req.user.tipo === 'ADMIN';
+
+      if (!isAuthor && !isAdmin) {
+        res.status(403).json({ error: 'Apenas o autor do pedido pode aceitar propostas.' });
+        return;
+      }
+
+      const propRes = await query('SELECT * FROM propostas_orcamento WHERE id = $1 AND id_publicacao = $2', [propostaId, pubId]);
+      if (propRes.rowCount === 0) {
+        res.status(404).json({ error: 'Proposta de orçamento não encontrada.' });
+        return;
+      }
+
+      const proposta = propRes.rows[0];
+
+      // Marcar proposta como ACEITA e recusar as demais
+      await query(`UPDATE propostas_orcamento SET status = 'RECUSADA' WHERE id_publicacao = $1 AND id <> $2`, [pubId, propostaId]);
+      const updateProp = await query(`UPDATE propostas_orcamento SET status = 'ACEITA' WHERE id = $1 RETURNING *`, [propostaId]);
+
+      // Atualizar status da publicação para CONCLUIDO
+      await query(`UPDATE publicacoes SET status_servico = 'CONCLUIDO' WHERE id = $1`, [pubId]);
+
+      // Notificar prestador vencedor
+      SocketService.transmitirUsuario(proposta.id_prestador, 'proposta_aceita', {
+        idPublicacao: pubId,
+        tituloPublicacao: pub.titulo,
+        propostaId
+      });
+
+      res.json({
+        message: '🎉 Proposta de orçamento aceita com sucesso! Você já pode combinar a execução do serviço.',
+        proposta: updateProp.rows[0]
+      });
+    } catch (error: any) {
+      console.error('Erro ao aceitar proposta:', error);
+      res.status(500).json({ error: 'Erro interno ao aceitar proposta.' });
+    }
+  }
+
+  /**
+   * Avaliar Prestador após conclusão do serviço (GetNinjas Avaliação Ninja)
+   */
+  static async avaliarPrestador(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      await ensureTables();
+      if (!req.user) {
+        res.status(401).json({ error: 'Não autenticado.' });
+        return;
+      }
+
+      const pubId = parseInt(String(req.params.id), 10);
+      const { id_prestador, nota, comentario } = req.body;
+
+      if (!id_prestador || nota === undefined) {
+        res.status(400).json({ error: 'Informe o ID do prestador e a nota de avaliação (1 a 5).' });
+        return;
+      }
+
+      const numNota = parseInt(String(nota), 10);
+      if (isNaN(numNota) || numNota < 1 || numNota > 5) {
+        res.status(400).json({ error: 'A nota deve ser um número inteiro entre 1 e 5 estrelas.' });
+        return;
+      }
+
+      const pubRes = await query('SELECT * FROM publicacoes WHERE id = $1', [pubId]);
+      if (pubRes.rowCount === 0) {
+        res.status(404).json({ error: 'Publicação não encontrada.' });
+        return;
+      }
+
+      const pub = pubRes.rows[0];
+      const isAuthor = pub.id_autor === req.user.id;
+      const isAdmin = req.user.tipo === 'ADMIN';
+
+      if (!isAuthor && !isAdmin) {
+        res.status(403).json({ error: 'Apenas o autor da solicitação pode avaliar o prestador.' });
+        return;
+      }
+
+      // Inserir avaliação
+      const avalRes = await query(`
+        INSERT INTO avaliacoes_prestador (id_publicacao, id_avaliador, id_prestador, nota, comentario)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING *;
+      `, [pubId, req.user.id, parseInt(String(id_prestador), 10), numNota, comentario || '']);
+
+      // Recalcular reputação do prestador
+      const prestadorId = parseInt(String(id_prestador), 10);
+      const statsRes = await query(`
+        SELECT 
+          COUNT(*)::int AS total,
+          ROUND(AVG(nota)::numeric, 2) AS media
+        FROM avaliacoes_prestador
+        WHERE id_prestador = $1
+      `, [prestadorId]);
+
+      const novaMedia = parseFloat(statsRes.rows[0]?.media || '5.00');
+      const totalAval = parseInt(statsRes.rows[0]?.total || '1', 10);
+
+      await query(`
+        UPDATE usuarios 
+        SET 
+          nota_media = $1,
+          total_avaliacoes = $2,
+          servicos_concluidos = servicos_concluidos + 1,
+          atualizado_em = NOW()
+        WHERE id = $3
+      `, [novaMedia, totalAval, prestadorId]);
+
+      res.status(201).json({
+        message: '⭐ Avaliação registrada com sucesso! Obrigado por fortalecer a reputação dos profissionais locais.',
+        avaliacao: avalRes.rows[0],
+        novaMedia,
+        totalAval
+      });
+    } catch (error: any) {
+      console.error('Erro ao avaliar prestador:', error);
+      res.status(500).json({ error: 'Erro interno ao registrar avaliação do prestador.' });
     }
   }
 }

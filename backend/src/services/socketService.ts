@@ -66,6 +66,17 @@ export class SocketService {
   }
 
   /**
+   * Transmite evento personalizado para um usuário específico
+   */
+  static transmitirUsuario(usuarioId: number, evento: string, dados: any): void {
+    if (this.io) {
+      const room = `usuario_${usuarioId}`;
+      this.io.to(room).emit(evento, dados);
+      console.log(`📡 Evento "${evento}" transmitido para ${room}`);
+    }
+  }
+
+  /**
    * Envia mensagem de chat em tempo real para o destinatário e para a sala da conversa
    */
   static enviarMensagemChat(destinatarioId: number, conversaId: number, dadosMensagem: any): void {

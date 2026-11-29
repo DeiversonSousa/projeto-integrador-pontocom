@@ -3987,3 +3987,524 @@ body.modal-open {
   color: #c4b5fd;
 }
 
+/* ==========================================================================
+   DIFERENCIAIS GETNINJAS: MURAL DE OPORTUNIDADES, REPUTAÇÃO E PROPOSTAS
+   ========================================================================== */
+
+/* Botão GetNinjas no Mural */
+.tab-btn.ninja-filter-btn {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(217, 119, 6, 0.08) 100%);
+  border-color: #f59e0b;
+  color: #d97706;
+  font-weight: 700;
+}
+.tab-btn.ninja-filter-btn:hover {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+}
+.tab-btn.ninja-filter-btn.active {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+  border-color: #b45309;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.35);
+}
+[data-theme="dark"] .tab-btn.ninja-filter-btn {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: #f59e0b;
+  color: #fbbf24;
+}
+[data-theme="dark"] .tab-btn.ninja-filter-btn.active {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+}
+
+/* Box de Leads GetNinjas no Card do Feed */
+.ninja-card-lead-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.ninja-card-lead-box.esgotado {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.25);
+}
+.ninja-card-lead-box .ninja-lead-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #059669;
+}
+.ninja-card-lead-box.esgotado .ninja-lead-status {
+  color: #dc2626;
+}
+.badge-ninja-urgente {
+  background: #fee2e2;
+  color: #b91c1c;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  font-size: 0.70rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+[data-theme="dark"] .ninja-card-lead-box {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+[data-theme="dark"] .ninja-card-lead-box.esgotado {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+[data-theme="dark"] .ninja-card-lead-box .ninja-lead-status {
+  color: #34d399;
+}
+[data-theme="dark"] .ninja-card-lead-box.esgotado .ninja-lead-status {
+  color: #f87171;
+}
+[data-theme="dark"] .badge-ninja-urgente {
+  background: #7f1d1d;
+  color: #fca5a5;
+}
+
+/* Badges de Verificado e Reputação */
+.badge-ninja-verificado {
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+}
+.badge-ninja-verificado-sm {
+  font-size: 0.85rem;
+  margin-left: 4px;
+}
+[data-theme="dark"] .badge-ninja-verificado {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+}
+.ninja-provider-rep {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #f59e0b;
+}
+.ninja-provider-rep small {
+  color: var(--text-muted);
+}
+
+/* Box de Configurações GetNinjas no formulário */
+.ninja-request-box {
+  background: rgba(139, 92, 246, 0.05);
+  border: 1px dashed rgba(139, 92, 246, 0.4);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.ninja-request-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ninja-badge-label {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #7c3aed;
+  background: rgba(139, 92, 246, 0.15);
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+}
+.ninja-quota-info {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+[data-theme="dark"] .ninja-request-box {
+  background: rgba(139, 92, 246, 0.1);
+  border-color: rgba(167, 139, 250, 0.35);
+}
+[data-theme="dark"] .ninja-badge-label {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.25);
+}
+
+/* Card de Detalhes GetNinjas */
+.ninja-details-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+}
+.ninja-details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.ninja-lead-badge {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #2563eb;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ninja-quota-pill {
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+}
+.ninja-quota-pill.disponivel {
+  background: rgba(16, 185, 129, 0.15);
+  color: #059669;
+}
+.ninja-quota-pill.esgotado {
+  background: rgba(239, 68, 68, 0.15);
+  color: #dc2626;
+}
+.ninja-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+@media (max-width: 600px) {
+  .ninja-meta-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+.ninja-meta-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.82rem;
+}
+.ninja-cell-label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+.ninja-cell-val {
+  color: var(--text-main);
+}
+.ninja-rule-note {
+  background: rgba(59, 130, 246, 0.08);
+  border-left: 3px solid #3b82f6;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+[data-theme="dark"] .ninja-details-card {
+  background: #1e293b;
+  border-color: #334155;
+}
+[data-theme="dark"] .ninja-details-header {
+  border-bottom-color: #334155;
+}
+[data-theme="dark"] .ninja-lead-badge {
+  color: #60a5fa;
+}
+[data-theme="dark"] .ninja-quota-pill.disponivel {
+  background: rgba(16, 185, 129, 0.25);
+  color: #34d399;
+}
+[data-theme="dark"] .ninja-quota-pill.esgotado {
+  background: rgba(239, 68, 68, 0.25);
+  color: #f87171;
+}
+[data-theme="dark"] .ninja-rule-note {
+  background: rgba(59, 130, 246, 0.15);
+  color: #cbd5e1;
+}
+
+/* Card de Reputação Ninja */
+.ninja-reputation-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.ninja-reputation-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ninja-rep-avatar {
+  font-size: 2rem;
+  background: rgba(59, 130, 246, 0.12);
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.ninja-rep-info h4 {
+  margin: 0 0 4px 0;
+  font-size: 0.95rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-main);
+}
+.ninja-stars-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: #f59e0b;
+  margin-bottom: 4px;
+}
+.ninja-stars-row small {
+  color: var(--text-muted);
+}
+.ninja-orders-count {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+[data-theme="dark"] .ninja-reputation-card {
+  background: #1e293b;
+  border-color: #334155;
+}
+[data-theme="dark"] .ninja-rep-avatar {
+  background: rgba(59, 130, 246, 0.2);
+}
+
+/* Seção de Propostas Formais */
+.ninja-propostas-section {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.ninja-section-title {
+  margin: 0 0 12px 0;
+  font-size: 0.95rem;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ninja-empty-propostas {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.02);
+  border-radius: 6px;
+}
+.proposta-card {
+  background: rgba(248, 250, 252, 0.8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.proposta-card.aceita {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.06);
+}
+.proposta-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+.proposta-rep {
+  display: block;
+  font-size: 0.75rem;
+  color: #d97706;
+}
+.proposta-valor-tag {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: #059669;
+}
+.proposta-prazo {
+  font-size: 0.82rem;
+  color: var(--text-main);
+  margin-bottom: 6px;
+}
+.proposta-desc {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+.proposta-card-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.badge-proposta-status {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+}
+.badge-proposta-status.aceita {
+  background: #dcfce7;
+  color: #15803d;
+}
+.badge-proposta-status.recusada {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.badge-proposta-status.avaliado {
+  background: #fef3c7;
+  color: #b45309;
+}
+.badge-proposta-status.pendente {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.ninja-my-proposta-card {
+  background: rgba(59, 130, 246, 0.06);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.my-proposta-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #1d4ed8;
+  margin-bottom: 6px;
+}
+.my-proposta-val {
+  font-size: 0.82rem;
+  color: var(--text-main);
+  margin-bottom: 4px;
+}
+.my-proposta-desc {
+  font-size: 0.80rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+[data-theme="dark"] .ninja-propostas-section {
+  background: #1e293b;
+  border-color: #334155;
+}
+[data-theme="dark"] .proposta-card {
+  background: #0f172a;
+  border-color: #334155;
+}
+[data-theme="dark"] .proposta-card.aceita {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+}
+[data-theme="dark"] .proposta-valor-tag {
+  color: #34d399;
+}
+[data-theme="dark"] .proposta-desc {
+  color: #cbd5e1;
+}
+[data-theme="dark"] .ninja-my-proposta-card {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(96, 165, 250, 0.4);
+}
+[data-theme="dark"] .my-proposta-title {
+  color: #93c5fd;
+}
+[data-theme="dark"] .my-proposta-desc {
+  color: #cbd5e1;
+}
+
+/* Stars Picker no Modal de Avaliação */
+.star-rating-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 0;
+}
+.star-rating-box label {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--text-main);
+}
+.stars-picker {
+  display: flex;
+  gap: 6px;
+  font-size: 2.2rem;
+  cursor: pointer;
+  user-select: none;
+}
+.stars-picker .star-item {
+  color: #cbd5e1;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+.stars-picker .star-item:hover {
+  transform: scale(1.15);
+}
+.stars-picker .star-item.active {
+  color: #f59e0b;
+}
+.star-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #b45309;
+}
+[data-theme="dark"] .star-label {
+  color: #fbbf24;
+}
+
+.input-prefix-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.input-prefix-wrap .input-prefix {
+  position: absolute;
+  left: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.input-prefix-wrap input.has-prefix {
+  padding-left: 36px;
+}
+.badge-esgotado-notice {
+  background: rgba(239, 68, 68, 0.15);
+  color: #dc2626;
+  font-weight: 700;
+  font-size: 0.82rem;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  text-align: center;
+}
+[data-theme="dark"] .badge-esgotado-notice {
+  background: rgba(239, 68, 68, 0.25);
+  color: #f87171;
+}
+

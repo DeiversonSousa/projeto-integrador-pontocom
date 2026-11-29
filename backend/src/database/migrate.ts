@@ -229,7 +229,53 @@ async function runMigrations() {
       ON CONFLICT (chave) DO NOTHING;
     `);
 
-    console.log('🎉 Todas as tabelas, índices e novos sistemas (Cash, Chat e Desbloqueio de Contatos) foram migrados com sucesso!');
+    // 15. Diferenciais GetNinjas: Metadados de Pedidos e Reputação de Prestadores
+    await query(`
+      ALTER TABLE publicacoes 
+        ADD COLUMN IF NOT EXISTS urgencia VARCHAR(50) DEFAULT 'SEMANA',
+        ADD COLUMN IF NOT EXISTS faixa_orcamento VARCHAR(100) DEFAULT 'A combinar',
+        ADD COLUMN IF NOT EXISTS preferencia_contato VARCHAR(50) DEFAULT 'CHAT',
+        ADD COLUMN IF NOT EXISTS limite_propostas INT DEFAULT 3,
+        ADD COLUMN IF NOT EXISTS status_servico VARCHAR(50) DEFAULT 'ABERTO';
+
+      ALTER TABLE usuarios
+        ADD COLUMN IF NOT EXISTS verificado BOOLEAN DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS servicos_concluidos INT DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS nota_media NUMERIC(3, 2) DEFAULT 5.00,
+        ADD COLUMN IF NOT EXISTS total_avaliacoes INT DEFAULT 0;
+    `);
+
+    // 16. Propostas Formais de Orçamento (GetNinjas)
+    await query(`
+      CREATE TABLE IF NOT EXISTS propostas_orcamento (
+        id SERIAL PRIMARY KEY,
+        id_publicacao INT NOT NULL REFERENCES publicacoes(id) ON DELETE CASCADE,
+        id_prestador INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        valor NUMERIC(10, 2) NOT NULL,
+        prazo_estimado VARCHAR(100) NOT NULL,
+        descricao TEXT NOT NULL,
+        status VARCHAR(50) DEFAULT 'PENDENTE', -- PENDENTE, ACEITA, RECUSADA
+        criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_propostas_publicacao ON propostas_orcamento(id_publicacao);
+      CREATE INDEX IF NOT EXISTS idx_propostas_prestador ON propostas_orcamento(id_prestador);
+    `);
+
+    // 17. Sistema de Avaliação & Reputação Ninja (GetNinjas)
+    await query(`
+      CREATE TABLE IF NOT EXISTS avaliacoes_prestador (
+        id SERIAL PRIMARY KEY,
+        id_publicacao INT REFERENCES publicacoes(id) ON DELETE SET NULL,
+        id_avaliador INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        id_prestador INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nota INT NOT NULL CHECK (nota >= 1 AND nota <= 5),
+        comentario TEXT,
+        criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_avaliacoes_prestador ON avaliacoes_prestador(id_prestador);
+    `);
+
+    console.log('🎉 Todas as tabelas, índices e novos sistemas (Cash, Chat, Desbloqueio e Diferenciais GetNinjas) foram migrados com sucesso!');
   } catch (error) {
     console.error('❌ Erro executando migrações:', error);
     process.exit(1);

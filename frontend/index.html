@@ -175,6 +175,9 @@
         <button class="tab-btn active" data-cat="TODAS">
           <span class="tab-icon">🌐</span> Todas as Ações
         </button>
+        <button class="tab-btn ninja-filter-btn" data-cat="NINJA_MURAL" title="Mural GetNinjas: Pedidos de moradores com vagas abertas para envio de orçamento">
+          <span class="tab-icon">⚡</span> Mural GetNinjas (Vagas Abertas)
+        </button>
         <button class="tab-btn" data-cat="SOLICITACAO">
           <span class="tab-icon">🙋</span> Pedidos de Moradores
         </button>
@@ -277,7 +280,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label for="newPubCategoria">Categoria *</label>
-                <select id="newPubCategoria" class="form-control" required>
+                <select id="newPubCategoria" class="form-control" required onchange="handleCategoryChange(this.value)">
                   <option value="SOLICITACAO">🙋 Pedido de Morador (Solicitação de Serviço)</option>
                   <option value="SERVICO">🔧 Serviço de Bairro / Autônomo</option>
                   <option value="PROMOCAO">🏷️ Promoção / Comércio Local</option>
@@ -288,6 +291,42 @@
               <div class="form-group">
                 <label for="newPubWhatsapp">WhatsApp para Contato</label>
                 <input type="text" id="newPubWhatsapp" class="form-control" placeholder="(62) 99999-0000" maxlength="15">
+              </div>
+            </div>
+
+            <!-- Campos Específicos GetNinjas (Exibidos ao solicitar serviço) -->
+            <div id="getNinjasRequestFields" class="ninja-request-box" style="display:none;">
+              <div class="ninja-request-box-header">
+                <span class="ninja-badge-label">⚡ Solicitação de Serviço GetNinjas</span>
+                <span class="ninja-quota-info">🛡️ Regra dos 3 Ninjas: Limite de 3 orçamentos para sua tranquilidade</span>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="newPubUrgencia">🚨 Urgência / Prazo Desejado *</label>
+                  <select id="newPubUrgencia" class="form-control">
+                    <option value="URGENTE">🚨 Urgente (Quanto antes / Hoje)</option>
+                    <option value="SEMANA" selected>📅 Próximos 7 dias</option>
+                    <option value="PESQUISA">🗓️ Pesquisando Preços / Para o Próximo Mês</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="newPubFaixaOrcamento">💰 Faixa de Orçamento Estimada</label>
+                  <select id="newPubFaixaOrcamento" class="form-control">
+                    <option value="Até R$ 150">Até R$ 150</option>
+                    <option value="R$ 150 a R$ 500" selected>R$ 150 a R$ 500</option>
+                    <option value="R$ 500 a R$ 1.500">R$ 500 a R$ 1.500</option>
+                    <option value="R$ 1.500+">R$ 1.500 ou mais</option>
+                    <option value="A combinar na visita">A combinar na visita técnica</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="newPubPreferenciaContato">📞 Como prefere ser contatado?</label>
+                <select id="newPubPreferenciaContato" class="form-control">
+                  <option value="CHAT" selected>💬 Chat no App PontoCom (Recomendado)</option>
+                  <option value="WHATSAPP">📱 WhatsApp Direto</option>
+                  <option value="LIGACAO">📞 Ligação Telefônica</option>
+                </select>
               </div>
             </div>
 
@@ -793,6 +832,86 @@
             <!-- Itens de extrato renderizados dinamicamente -->
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Envio de Proposta Formal de Orçamento (GetNinjas) -->
+  <div id="propostaModal" class="modal-overlay" onclick="handleModalOverlayClick(event, 'propostaModal')">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h3 id="propostaModalTitle">📋 Enviar Orçamento Formal</h3>
+        <button class="modal-close" onclick="closePropostaModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-subtitle">Envie uma proposta clara e estruturada para aumentar suas chances de contratação pelo morador.</p>
+        <form id="formPropostaOrcamento" onsubmit="submitPropostaOrcamento(event)">
+          <input type="hidden" id="propostaPubId">
+          <div class="form-group">
+            <label for="propostaValor">Valor Total do Orçamento (R$) *</label>
+            <div class="input-prefix-wrap">
+              <span class="input-prefix">R$</span>
+              <input type="number" id="propostaValor" class="form-control has-prefix" step="0.01" min="1" placeholder="Ex: 180.00" required>
+            </div>
+            <span class="form-hint">Informe o valor total estimado para a mão de obra e eventuais peças.</span>
+          </div>
+          <div class="form-group">
+            <label for="propostaPrazo">Prazo Estimado de Execução / Visita *</label>
+            <input type="text" id="propostaPrazo" class="form-control" placeholder="Ex: Visita hoje até 17h, serviço em 2 horas" required maxlength="100">
+          </div>
+          <div class="form-group">
+            <label for="propostaDescricao">Detalhes da Proposta & Materiais Inclusos *</label>
+            <textarea id="propostaDescricao" class="form-control" rows="4" placeholder="Descreva os serviços a serem realizados, garantia oferecida, peças inclusas e metodologia..." required></textarea>
+          </div>
+          <div class="modal-footer-actions">
+            <button type="button" class="btn-outline" onclick="closePropostaModal()">Cancelar</button>
+            <button type="submit" class="btn-primary" style="background:#2563eb;">
+              <span>🚀</span> Enviar Proposta ao Cliente
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Avaliação de Prestador (GetNinjas) -->
+  <div id="avaliacaoModal" class="modal-overlay" onclick="handleModalOverlayClick(event, 'avaliacaoModal')">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="avaliacaoModalTitle">⭐ Avaliar Prestador</h3>
+        <button class="modal-close" onclick="closeAvaliacaoModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-subtitle">Sua avaliação ajuda a comunidade a escolher profissionais qualificados e confiáveis.</p>
+        <form id="formAvaliacaoPrestador" onsubmit="submitAvaliacaoPrestador(event)">
+          <input type="hidden" id="avaliacaoPubId">
+          <input type="hidden" id="avaliacaoPrestadorId">
+          <input type="hidden" id="avaliacaoNota" value="5">
+
+          <div class="star-rating-box">
+            <label>Sua Nota de Recomendação:</label>
+            <div class="stars-picker" id="starsPicker">
+              <span class="star-item active" data-rating="1" onclick="setStarRating(1)">★</span>
+              <span class="star-item active" data-rating="2" onclick="setStarRating(2)">★</span>
+              <span class="star-item active" data-rating="3" onclick="setStarRating(3)">★</span>
+              <span class="star-item active" data-rating="4" onclick="setStarRating(4)">★</span>
+              <span class="star-item active" data-rating="5" onclick="setStarRating(5)">★</span>
+            </div>
+            <span id="starRatingLabel" class="star-label">5.0 - Excelente!</span>
+          </div>
+
+          <div class="form-group" style="margin-top:16px;">
+            <label for="avaliacaoComentario">Comentário / Depoimento:</label>
+            <textarea id="avaliacaoComentario" class="form-control" rows="3" placeholder="Conte como foi o atendimento, pontualidade, honestidade e acabamento do serviço..."></textarea>
+          </div>
+
+          <div class="modal-footer-actions">
+            <button type="button" class="btn-outline" onclick="closeAvaliacaoModal()">Cancelar</button>
+            <button type="submit" class="btn-primary" style="background:#f59e0b; border-color:#f59e0b; color:#fff;">
+              <span>⭐</span> Publicar Avaliação
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   </div>
