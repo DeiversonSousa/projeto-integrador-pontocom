@@ -572,6 +572,8 @@ function renderPublicationCard(pub) {
   const isDestaque = pub.destaque === true && (!pub.destaque_ate || new Date(pub.destaque_ate) >= hoje);
   const isOwner = state.user && state.user.id === pub.id_autor;
   const isAdmin = state.user && state.user.tipo === 'ADMIN';
+  const isUnlocked = Boolean(pub.contato_desbloqueado || isOwner || isAdmin);
+  const isSolicitacao = pub.categoria_chave === 'SOLICITACAO';
 
   return `
     <article class="pub-card ${isDestaque ? 'destaque' : ''}" data-id="${pub.id}">
@@ -579,6 +581,11 @@ function renderPublicationCard(pub) {
         ${isDestaque ? `
           <span class="badge-destaque">
             ⭐ DESTAQUE
+          </span>
+        ` : ''}
+        ${isSolicitacao ? `
+          <span class="badge-solicitacao" style="position:absolute; bottom:10px; left:10px; z-index:2;">
+            🙋 Pedido de Morador
           </span>
         ` : ''}
         <span class="badge-category" style="background-color: ${badgeColor};">
@@ -594,7 +601,7 @@ function renderPublicationCard(pub) {
         
         <div class="pub-card-meta">
           <div class="pub-card-meta-item">
-            <span>🏢</span> <strong>${escapeHtml(pub.autor_nome)}</strong>
+            <span>${isSolicitacao ? '👤' : '🏢'}</span> <strong>${escapeHtml(pub.autor_nome)}</strong>
           </div>
           <div class="pub-card-meta-item">
             <span>📍</span> <span>${escapeHtml(pub.endereco || 'Setor Universitário')}</span>
@@ -609,8 +616,8 @@ function renderPublicationCard(pub) {
             Ver Detalhes
           </button>
           ${(!isOwner && state.user) ? `
-            <button class="btn-card-action btn-chat" onclick="startChatWithUser(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}')" title="Conversar com autor">
-              💬 Chat
+            <button class="btn-card-action btn-chat" onclick="handleCardChatClick(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}', ${isUnlocked})" title="Conversar com autor">
+              💬 Chat ${(!isUnlocked && !isAdmin) ? '<span class="token-cost-badge">5🪙</span>' : ''}
             </button>
           ` : ''}
           ${(isOwner || isAdmin) ? `
@@ -812,53 +819,123 @@ async function openDetailsModal(pubId) {
     const isOwner = state.user && state.user.id === pub.id_autor;
     const isAdmin = state.user && state.user.tipo === 'ADMIN';
     const isDestaque = pub.destaque === true && (!pub.destaque_ate || new Date(pub.destaque_ate) >= new Date());
+    const isUnlocked = Boolean(pub.contato_desbloqueado || isOwner || isAdmin);
+    const isSolicitacao = pub.categoria_chave === 'SOLICITACAO';
+
+    if (titleEl) {
+      titleEl.innerText = isSolicitacao ? '🙋 Detalhes da Solicitação de Serviço' : 'Detalhes da Ação Comunitária';
+    }
 
     body.innerHTML = `
-      <div style="margin-bottom: 14px;">
-        ${isDestaque ? `
-          <div><span class="badge-destaque" style="position:static; display:inline-flex; margin-bottom:8px;">⭐ DESTAQUE REGIONAL ATIVO</span></div>
-        ` : ''}
-        <span class="badge-category" style="position:static; background:${pub.cor_badge}; display:inline-block; margin-bottom:6px;">
-          ${pub.categoria_icone || '📢'} ${pub.categoria_nome}
-        </span>
-        <h2 style="font-size: 1.25rem; color: #0f172a; margin-bottom: 6px; line-height:1.3;">${escapeHtml(pub.titulo)}</h2>
-        <div style="display:flex; align-items:center; gap:6px; font-size: 0.85rem; color: #004fb0; font-weight: 700;">
+      <div class="details-header">
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          ${isDestaque ? `
+            <span class="badge-destaque" style="position:static; display:inline-flex;">⭐ DESTAQUE REGIONAL ATIVO</span>
+          ` : ''}
+          ${isSolicitacao ? `
+            <span class="badge-solicitacao" style="position:static; display:inline-flex;">🙋 PEDIDO DE MORADOR</span>
+          ` : ''}
+          <span class="badge-category" style="position:static; background:${pub.cor_badge || '#2563eb'}; display:inline-flex;">
+            ${pub.categoria_icone || '📢'} ${pub.categoria_nome}
+          </span>
+        </div>
+
+        <h2 class="details-title">${escapeHtml(pub.titulo)}</h2>
+        <div class="details-distance-badge">
           <span>📍 Distância de você: <strong>${parseFloat(pub.distancia_km).toFixed(1)} km</strong></span>
         </div>
       </div>
 
       ${pub.imagem_url ? `
-        <div style="border-radius:8px; overflow:hidden; max-height:220px; margin-bottom:14px; border:1px solid #e2e8f0;">
+        <div style="border-radius:8px; overflow:hidden; max-height:220px; margin-bottom:14px; border:1px solid var(--border);">
           <img src="${pub.imagem_url}" style="width:100%; height:100%; object-fit:cover; display:block;">
         </div>
       ` : ''}
 
-      <div style="font-size: 0.9rem; line-height: 1.55; color: #334155; margin-bottom: 16px;">
+      <div class="details-desc">
         ${escapeHtml(pub.descricao)}
       </div>
 
-      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:16px; font-size:0.82rem; line-height:1.45;">
-        <div style="margin-bottom:6px;"><strong>🏢 Responsável:</strong> ${escapeHtml(pub.autor_nome)} (${pub.autor_email})</div>
-        <div style="margin-bottom:6px;"><strong>📍 Endereço:</strong> ${escapeHtml(pub.endereco)} - ${escapeHtml(pub.bairro || 'Goiânia')}, ${pub.cidade || 'Goiânia'}/${pub.estado || 'GO'}</div>
-        <div style="margin-bottom:6px;"><strong>📅 Vigência:</strong> Até ${new Date(pub.data_fim).toLocaleDateString('pt-BR')}</div>
-        ${pub.contato_telefone ? `<div><strong>📞 Telefone:</strong> ${escapeHtml(pub.contato_telefone)}</div>` : ''}
-        ${pub.editado_em ? `<div style="color:#d97706; margin-top:4px;"><strong>✏️ Editado em:</strong> ${new Date(pub.editado_em).toLocaleDateString('pt-BR')} ${new Date(pub.editado_em).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' })}</div>` : ''}
+      <!-- Informações e Contatos (Sem texto branco no Dark Mode) -->
+      <div class="details-info-card">
+        <div class="info-line">
+          <strong>${isSolicitacao ? '👤 Morador Solicitante:' : '🏢 Responsável:'}</strong>
+          <span>${escapeHtml(pub.autor_nome)} (${escapeHtml(pub.autor_email)})</span>
+        </div>
+        <div class="info-line">
+          <strong>📍 Endereço:</strong>
+          <span>${escapeHtml(pub.endereco)} - ${escapeHtml(pub.bairro || 'Goiânia')}, ${escapeHtml(pub.cidade || 'Goiânia')}/${escapeHtml(pub.estado || 'GO')}</span>
+        </div>
+        <div class="info-line">
+          <strong>📅 Vigência:</strong>
+          <span>Até ${new Date(pub.data_fim).toLocaleDateString('pt-BR')}</span>
+        </div>
+
+        ${pub.contato_telefone ? `
+          <div class="info-line">
+            <strong>📞 Telefone:</strong>
+            ${isUnlocked ? `
+              <span class="phone-underlined"><u>${escapeHtml(pub.contato_telefone)}</u></span>
+              <span class="badge-unlocked-pill">🔓 Liberado</span>
+            ` : `
+              <span class="phone-underlined">${formatMaskedPhone(pub.contato_telefone)}</span>
+              <span class="badge-locked-pill">🔒 5 Tokens</span>
+              <button type="button" onclick="unlockContactForPublication(${pub.id})" class="btn-unlock-badge">Liberar</button>
+            `}
+          </div>
+        ` : ''}
+
+        ${pub.editado_em ? `
+          <div class="info-line" style="color:#d97706; margin-top:4px;">
+            <strong>✏️ Editado em:</strong>
+            <span>${new Date(pub.editado_em).toLocaleDateString('pt-BR')} ${new Date(pub.editado_em).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' })}</span>
+          </div>
+        ` : ''}
       </div>
 
-      <div style="display: flex; gap: 8px; flex-direction: column; margin-bottom: 16px;">
-        ${(!isOwner && state.user) ? `
-          <button onclick="closeDetailsModal(); startChatWithUser(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}')" class="btn-primary" style="background:#0284c7; border-color:#0284c7; justify-content:center;">
-            💬 Conversar com ${escapeHtml(pub.autor_nome)} no Chat
+      ${(!isUnlocked && !isOwner) ? `
+        <div class="details-unlock-banner">
+          <div class="details-unlock-title">
+            <span>🔒 Contato Direto & Chat Protegidos</span>
+          </div>
+          <div class="details-unlock-desc">
+            Para conversar com ${isSolicitacao ? 'o morador' : 'o prestador'} no Chat e liberar o WhatsApp e telefone completo, aplique <strong>5.00 Tokens</strong> da sua carteira.
+          </div>
+          <button onclick="unlockContactForPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; padding:10px 14px; font-weight:700;">
+            🔓 Liberar Contato & Chat (5 Tokens)
           </button>
-        ` : ''}
+        </div>
+      ` : ''}
+
+      <div style="display: flex; gap: 8px; flex-direction: column; margin-bottom: 16px;">
+        ${(!isOwner && state.user) ? (
+          isUnlocked ? `
+            <button onclick="closeDetailsModal(); startChatWithUser(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}')" class="btn-primary" style="background:#0284c7; border-color:#0284c7; justify-content:center;">
+              💬 Conversar com ${escapeHtml(pub.autor_nome)} no Chat
+            </button>
+          ` : `
+            <button onclick="unlockContactForPublication(${pub.id}, 'chat')" class="btn-primary" style="background:#0284c7; border-color:#0284c7; justify-content:center;">
+              💬 Conversar no Chat <span style="font-size:0.75rem; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:10px; margin-left:6px;">🔒 5 Tokens</span>
+            </button>
+          `
+        ) : ''}
+
         <a href="${gmapsUrl}" target="_blank" class="btn-primary" style="text-decoration:none; text-align:center;">
           🗺️ Como Chegar (Google Maps)
         </a>
-        ${wppLink ? `
-          <a href="${wppLink}" target="_blank" class="btn-outline" style="text-decoration:none; background:#22c55e; color:white; border-color:#22c55e; justify-content:center;">
-            💬 Conversar no WhatsApp
-          </a>
-        ` : ''}
+
+        ${cleanWpp ? (
+          isUnlocked ? `
+            <a href="${wppLink}" target="_blank" class="btn-outline" style="text-decoration:none; background:#22c55e; color:white; border-color:#22c55e; justify-content:center;">
+              💬 Conversar no WhatsApp
+            </a>
+          ` : `
+            <button onclick="unlockContactForPublication(${pub.id}, 'whatsapp')" class="btn-outline" style="text-decoration:none; background:#22c55e; color:white; border-color:#22c55e; justify-content:center; opacity:0.95;">
+              💬 Conversar no WhatsApp <span style="font-size:0.75rem; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:10px; margin-left:6px;">🔒 5 Tokens</span>
+            </button>
+          `
+        ) : ''}
+
         ${(isOwner || isAdmin) ? `
           <div style="display:flex; gap:8px;">
             <button onclick="closeDetailsModal(); openEditModal(${pub.id})" class="btn-outline" style="flex:1; justify-content:center; color:#92400e; border-color:#f59e0b; background:#fef3c7;">
@@ -869,6 +946,7 @@ async function openDetailsModal(pubId) {
             </button>
           </div>
         ` : ''}
+
         ${!isDestaque ? `
           <button onclick="closeDetailsModal(); confirmDestacarPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; color:#ffffff; font-weight:700;">
             ⭐ Impulsionar / Destacar Post (15 Tokens)
@@ -880,7 +958,7 @@ async function openDetailsModal(pubId) {
         `}
       </div>
 
-      <div style="border-top:1px solid #e2e8f0; padding-top:10px; display:flex; justify-content:space-between; align-items:center;">
+      <div class="details-footer-report">
         <button onclick="reportPublication(${pub.id})" style="background:none; border:none; color:#dc2626; font-size:0.78rem; cursor:pointer; font-weight:700;">
           🚩 Denunciar publicação imprópria à moderação
         </button>
@@ -1220,18 +1298,58 @@ function toggleBoostSelection(isBoost) {
   }
 }
 
+function setNewPubType(type) {
+  const btnSolicitacao = document.getElementById('btnTypeSolicitacao');
+  const btnOferta = document.getElementById('btnTypeOferta');
+  const heading = document.getElementById('newPubHeading');
+  const subheading = document.getElementById('newPubSubheading');
+  const selectCat = document.getElementById('newPubCategoria');
+  const inputTitulo = document.getElementById('newPubTitulo');
+  const lblTitulo = document.getElementById('lblNewPubTitulo');
+  const hintTitulo = document.getElementById('hintNewPubTitulo');
+  const roleBadge = document.getElementById('newPubRoleBadge');
+
+  if (type === 'SOLICITACAO') {
+    if (btnSolicitacao) btnSolicitacao.classList.add('active');
+    if (btnOferta) btnOferta.classList.remove('active');
+    if (heading) heading.innerText = '🙋 Solicitar Serviço na Região';
+    if (subheading) subheading.innerText = 'Descreva o reparo ou serviço que você precisa em sua residência para que profissionais locais entrem em contato.';
+    if (selectCat) selectCat.value = 'SOLICITACAO';
+    if (lblTitulo) lblTitulo.innerText = 'O que você precisa consertar ou contratar? *';
+    if (inputTitulo) inputTitulo.placeholder = 'Ex: Preciso de eletricista para trocar padrão e disjuntores';
+    if (hintTitulo) hintTitulo.innerText = 'Diga qual serviço você está buscando (eletricista, encanador, pedreiro, etc.)';
+    if (roleBadge) roleBadge.innerText = 'MORADOR / PEDIDO';
+  } else {
+    if (btnSolicitacao) btnSolicitacao.classList.remove('active');
+    if (btnOferta) btnOferta.classList.add('active');
+    if (heading) heading.innerText = '📢 Nova Publicação / Aviso Regional';
+    if (subheading) subheading.innerText = 'Cadastre uma campanha de utilidade pública ou ofereça serviços comunitários.';
+    if (selectCat && selectCat.value === 'SOLICITACAO') selectCat.value = 'SERVICO';
+    if (lblTitulo) lblTitulo.innerText = 'Título do Aviso ou Serviço *';
+    if (inputTitulo) inputTitulo.placeholder = 'Ex: Eletricista Residencial e Comercial 24 Horas';
+    if (hintTitulo) hintTitulo.innerText = 'Dê um título claro e objetivo para a comunidade.';
+    if (roleBadge) roleBadge.innerText = state.user?.tipo || 'ORGANIZAÇÃO';
+  }
+}
+
 function initNovaPubView() {
   toggleBoostSelection(false);
   const balanceValEl = document.getElementById('newPubTokenBalance');
   if (balanceValEl) {
     balanceValEl.innerText = parseFloat(state.user?.saldo_cash || '0').toFixed(2);
   }
+  if (state.user && state.user.tipo === 'CIDADAO') {
+    setNewPubType('SOLICITACAO');
+  } else {
+    setNewPubType('OFERTA');
+  }
 }
 
 async function submitNewPublication(e) {
   e.preventDefault();
   if (!state.token) {
-    showToast('Conecte-se com um perfil de Organização ou Admin.', 'error');
+    showToast('Conecte-se para publicar um aviso ou solicitação de serviço.', 'info');
+    openAuthModal();
     return;
   }
 
@@ -1899,6 +2017,130 @@ async function executeBuyCash(quantia) {
   }
 }
 
+// ==========================================================================
+// FORMATAÇÃO DE TELEFONE COM PARTE SUBLINHADA & DESBLOQUEIO DE CONTATO (5 TOKENS)
+// ==========================================================================
+function formatMaskedPhone(phone) {
+  if (!phone) return 'Não informado';
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length >= 10) {
+    const ddd = digits.substring(0, 2);
+    const digit9 = digits.length === 11 ? digits[2] + ' ' : '';
+    const lastFour = digits.slice(-4);
+    return `(${ddd}) ${digit9}<u>****-${lastFour}</u>`;
+  }
+  return `<u>${escapeHtml(phone)}</u>`;
+}
+
+async function unlockContactForPublication(pubId, actionAfter = null) {
+  if (!state.token) {
+    showToast('Conecte-se para desbloquear contatos com Tokens.', 'info');
+    openAuthModal();
+    return false;
+  }
+
+  const confirmou = await showCustomDialog({
+    title: '🔓 Liberar Contato & Chat (5 Tokens)',
+    message: 'Deseja usar 5.00 Tokens para desbloquear o telefone completo, o link direto do WhatsApp e o chat em tempo real com este anunciante?',
+    confirmText: 'Liberar por 5 Tokens',
+    cancelText: 'Cancelar'
+  });
+
+  if (!confirmou) return false;
+
+  try {
+    const res = await fetch(`${state.apiBase}/publicacoes/${pubId}/desbloquear-contato`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${state.token}`
+      }
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      if (data.saldoAtual !== undefined) {
+        const querRecarregar = await showCustomDialog({
+          title: 'Saldo Insuficiente de Tokens',
+          message: data.error,
+          confirmText: 'Recarregar Agora',
+          cancelText: 'Cancelar'
+        });
+        if (querRecarregar) openWalletModal();
+        return false;
+      }
+      throw new Error(data.error);
+    }
+
+    showToast(data.message, 'success');
+    playNotificationChime();
+
+    if (data.novoSaldo !== undefined) {
+      state.user.saldo_cash = data.novoSaldo;
+      localStorage.setItem('user', JSON.stringify(state.user));
+      const headerVal = document.getElementById('headerCashVal');
+      if (headerVal) headerVal.innerText = parseFloat(data.novoSaldo).toFixed(2);
+      const newPubTokenEl = document.getElementById('newPubTokenBalance');
+      if (newPubTokenEl) newPubTokenEl.innerText = parseFloat(data.novoSaldo).toFixed(2);
+    }
+    await updateCashUI();
+
+    // Se estiver com modal de detalhes aberto, atualiza para mostrar dados desmascarados
+    const detailsModal = document.getElementById('detailsModal');
+    if (detailsModal && detailsModal.classList.contains('active')) {
+      await openDetailsModal(pubId);
+    }
+
+    // Se for ação de WhatsApp, abre link direto
+    if (actionAfter === 'whatsapp') {
+      const cleanWpp = data.contato_whatsapp ? data.contato_whatsapp.replace(/\D/g, '') : null;
+      if (cleanWpp) {
+        window.open(`https://wa.me/55${cleanWpp}`, '_blank');
+      } else {
+        showToast('Este anunciante não possui WhatsApp cadastrado.', 'info');
+      }
+    } else if (actionAfter === 'chat') {
+      closeDetailsModal();
+      const pubRes = await fetch(`${state.apiBase}/publicacoes/${pubId}`, {
+        headers: { 'Authorization': `Bearer ${state.token}` }
+      });
+      if (pubRes.ok) {
+        const pData = await pubRes.json();
+        startChatWithUser(pData.publicacao.id_autor, pubId, pData.publicacao.autor_nome, pData.publicacao.titulo);
+      }
+    } else {
+      loadFeed(false);
+    }
+
+    return true;
+  } catch (err) {
+    showToast(`Erro ao desbloquear contato: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+async function handleCardChatClick(targetUserId, pubId, authorName, pubTitle, isUnlocked) {
+  if (!state.token) {
+    showToast('Conecte-se para conversar.', 'info');
+    openAuthModal();
+    return;
+  }
+
+  if (state.user && state.user.id === targetUserId) {
+    showToast('Você é o próprio autor desta publicação.', 'info');
+    return;
+  }
+
+  const isAdmin = state.user && state.user.tipo === 'ADMIN';
+  if (isUnlocked || isAdmin) {
+    startChatWithUser(targetUserId, pubId, authorName, pubTitle);
+    return;
+  }
+
+  // Se não estiver liberado, oferece desbloqueio por 5 Tokens
+  await unlockContactForPublication(pubId, 'chat');
+}
+
 async function confirmDestacarPublication(pubId) {
   if (!state.token) {
     showToast('Conecte-se para impulsionar sua publicação.', 'info');
@@ -2362,7 +2604,13 @@ async function startChatWithUser(targetUserId, pubId, authorName, pubTitle) {
     });
 
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
+    if (!res.ok) {
+      if (data.precisaDesbloquear && pubId) {
+        await unlockContactForPublication(pubId, 'chat');
+        return;
+      }
+      throw new Error(data.error);
+    }
 
     switchView('chat');
     await openConversation(data.conversa.id);

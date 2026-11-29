@@ -175,14 +175,17 @@
         <button class="tab-btn active" data-cat="TODAS">
           <span class="tab-icon">🌐</span> Todas as Ações
         </button>
-        <button class="tab-btn" data-cat="SOCIAL">
-          <span class="tab-icon">❤️</span> Projetos Sociais & Saúde
+        <button class="tab-btn" data-cat="SOLICITACAO">
+          <span class="tab-icon">🙋</span> Pedidos de Moradores
         </button>
         <button class="tab-btn" data-cat="SERVICO">
           <span class="tab-icon">🔧</span> Serviços Locais
         </button>
         <button class="tab-btn" data-cat="PROMOCAO">
           <span class="tab-icon">🏷️</span> Promoções de Bairro
+        </button>
+        <button class="tab-btn" data-cat="SOCIAL">
+          <span class="tab-icon">❤️</span> Projetos Sociais & Saúde
         </button>
       </div>
     </section>
@@ -241,31 +244,44 @@
       </div>
     </section>
 
-    <!-- VISÃO 4: NOVA PUBLICAÇÃO (Organização / Admin) -->
+    <!-- VISÃO 4: NOVA PUBLICAÇÃO (Morador / Organização / Admin) -->
     <section id="view-novapub" class="view-section">
       <div class="content-card form-card">
         <div class="card-header">
           <div>
-            <h3>Nova Publicação / Aviso Regional</h3>
-            <p>Cadastre uma campanha de utilidade pública ou serviço comunitário.</p>
+            <h3 id="newPubHeading">Nova Publicação / Aviso Regional</h3>
+            <p id="newPubSubheading">Cadastre um pedido de serviço ou informe a comunidade.</p>
           </div>
           <span class="role-badge-pill" id="newPubRoleBadge">ORGANIZAÇÃO</span>
         </div>
         <div class="card-body">
+          <!-- Seletor de Intenção: Solicitar Serviço (Morador) vs Anunciar Ação -->
+          <div class="pub-type-selector">
+            <button type="button" class="pub-type-btn" id="btnTypeSolicitacao" onclick="setNewPubType('SOLICITACAO')">
+              <strong>🙋 Solicitar Serviço</strong>
+              <small>Sou morador e busco profissional local (eletricista, encanador, pedreiro, etc.)</small>
+            </button>
+            <button type="button" class="pub-type-btn active" id="btnTypeOferta" onclick="setNewPubType('OFERTA')">
+              <strong>📢 Oferecer / Anunciar</strong>
+              <small>Sou prestador autônomo, comércio de bairro ou entidade comunitária</small>
+            </button>
+          </div>
+
           <form id="formNewPub" onsubmit="submitNewPublication(event)">
             <div class="form-group">
-              <label for="newPubTitulo">Título do Aviso ou Serviço *</label>
+              <label for="newPubTitulo" id="lblNewPubTitulo">Título do Aviso ou Serviço *</label>
               <input type="text" id="newPubTitulo" class="form-control" placeholder="Ex: Campanha de Doação de Sangue no SENAI FATESG" required maxlength="120">
-              <span class="form-hint">Dê um título claro e objetivo para a comunidade.</span>
+              <span class="form-hint" id="hintNewPubTitulo">Dê um título claro e objetivo para a comunidade.</span>
             </div>
 
             <div class="form-row">
               <div class="form-group">
                 <label for="newPubCategoria">Categoria *</label>
                 <select id="newPubCategoria" class="form-control" required>
-                  <option value="SOCIAL">Social / Saúde / Utilidade Pública</option>
-                  <option value="SERVICO">Serviço de Bairro / Autônomo</option>
-                  <option value="PROMOCAO">Promoção / Comércio Local</option>
+                  <option value="SOLICITACAO">🙋 Pedido de Morador (Solicitação de Serviço)</option>
+                  <option value="SERVICO">🔧 Serviço de Bairro / Autônomo</option>
+                  <option value="PROMOCAO">🏷️ Promoção / Comércio Local</option>
+                  <option value="SOCIAL">❤️ Social / Saúde / Utilidade Pública</option>
                 </select>
               </div>
 
@@ -689,9 +705,10 @@
             <div class="form-group">
               <label for="editPubCategoria">Categoria *</label>
               <select id="editPubCategoria" class="form-control" required>
-                <option value="SOCIAL">Social / Saúde / Utilidade Pública</option>
-                <option value="SERVICO">Serviço de Bairro / Autônomo</option>
-                <option value="PROMOCAO">Promoção / Comércio Local</option>
+                <option value="SOLICITACAO">🙋 Pedido de Morador (Solicitação de Serviço)</option>
+                <option value="SERVICO">🔧 Serviço de Bairro / Autônomo</option>
+                <option value="PROMOCAO">🏷️ Promoção / Comércio Local</option>
+                <option value="SOCIAL">❤️ Social / Saúde / Utilidade Pública</option>
               </select>
             </div>
             <div class="form-group">

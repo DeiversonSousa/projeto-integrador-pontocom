@@ -108,6 +108,30 @@ export class ChatController {
         return;
       }
 
+      // Se a conversa for vinculada a uma publicação, verificar desbloqueio por 5 Tokens
+      if (pubId && req.user.tipo !== 'ADMIN') {
+        const pubCheck = await query('SELECT id_autor FROM publicacoes WHERE id = $1', [pubId]);
+        if (pubCheck.rowCount && pubCheck.rows[0].id_autor !== req.user.id) {
+          try {
+            const unlockCheck = await query(
+              'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
+              [req.user.id, pubId]
+            );
+            if (!unlockCheck.rowCount || unlockCheck.rowCount === 0) {
+              res.status(403).json({
+                error: 'É necessário liberar o contato e o chat desta publicação com 5 Tokens.',
+                precisaDesbloquear: true,
+                idPublicacao: pubId,
+                custoTokens: 5.0
+              });
+              return;
+            }
+          } catch (e) {
+            // Tabela pode estar sendo inicializada
+          }
+        }
+      }
+
       const myId = req.user.id;
 
       // Verificar se já existe conversa entre os dois (com ou sem a publicação)

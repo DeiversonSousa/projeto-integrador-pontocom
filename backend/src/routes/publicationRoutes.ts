@@ -19,6 +19,9 @@ router.delete('/:id', authenticate, PublicationController.delete);
 // Sistema de Cash: destacar post no topo do feed
 router.post('/:id/destacar', authenticate, PublicationController.destacar);
 
+// Desbloqueio de contato e chat direto com 5 Tokens
+router.post('/:id/desbloquear-contato', authenticate, PublicationController.desbloquearContato);
+
 // Interações comunitárias
 router.post('/:id/favoritar', authenticate, PublicationController.toggleFavorite);
 router.post('/:id/denunciar', authenticate, PublicationController.report);

@@ -11,7 +11,8 @@ async function runSeed() {
       VALUES 
         ('PROMOCAO', 'Promoções', 'Descontos, ofertas e oportunidades do comércio de bairro', '#F59E0B', 'tag'),
         ('SERVICO', 'Serviços Locais', 'Profissionais autônomos, eletricistas, encanadores e reparos', '#2563EB', 'wrench'),
-        ('SOCIAL', 'Projetos Sociais & Saúde', 'Campanhas públicas, doações de sangue, vacinação e cidadania', '#10B981', 'heart')
+        ('SOCIAL', 'Projetos Sociais & Saúde', 'Campanhas públicas, doações de sangue, vacinação e cidadania', '#10B981', 'heart'),
+        ('SOLICITACAO', 'Pedidos de Moradores', 'Moradores solicitando serviços de eletricistas, reparos e orçamentos', '#8B5CF6', 'hand')
       ON CONFLICT (chave) DO UPDATE SET
         nome = EXCLUDED.nome,
         descricao = EXCLUDED.descricao,
@@ -57,7 +58,7 @@ async function runSeed() {
     // 4. Limpar dados antigos
     await query(`DELETE FROM mensagens_chat WHERE id_remetente IN ($1, $2, $3, $4, $5);`, [idAdmin, idHemocentro, idEletricista, idBarbearia, idLucas]);
     await query(`DELETE FROM conversas WHERE id_cidadao = $1 OR id_anunciante = $1;`, [idLucas]);
-    await query(`DELETE FROM publicacoes WHERE id_autor IN ($1, $2, $3);`, [idHemocentro, idEletricista, idBarbearia]);
+    await query(`DELETE FROM publicacoes WHERE id_autor IN ($1, $2, $3, $4);`, [idHemocentro, idEletricista, idBarbearia, idLucas]);
 
     // 5. Inserir Publicações Reais
     const agora = new Date();
@@ -176,9 +177,30 @@ async function runSeed() {
           FALSE,
           NULL,
           $4
+        ),
+        (
+          'Preciso de Eletricista para Troca de Disjuntores e Fiação',
+          'Estou precisando de um profissional para inspecionar o quadro elétrico da minha casa no Setor Universitário e trocar dois disjuntores que estão desarmando ao ligar o chuveiro. Prestadores da região podem me chamar no chat com orçamento!',
+          'SOLICITACAO',
+          'Praça Universitária, s/n - Setor Leste Universitário',
+          'Setor Leste Universitário',
+          'Goiânia',
+          'GO',
+          -16.6770,
+          -49.2450,
+          $1,
+          $2,
+          '(62) 98111-2233',
+          '(62) 98111-2233',
+          'morador@cidadao.com',
+          'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80',
+          'APROVADO',
+          FALSE,
+          NULL,
+          $8
         )
       RETURNING id, titulo;
-    `, [agora, trintaDiasDepois, seteDiasDepois, idHemocentro, idEletricista, cincoDiasDepois, idBarbearia]);
+    `, [agora, trintaDiasDepois, seteDiasDepois, idHemocentro, idEletricista, cincoDiasDepois, idBarbearia, idLucas]);
 
     // 6. Inserir Conversa e Mensagens Iniciais de Demonstração (Lucas com Marcos Eletricista)
     const idPubEletricista = pubRes.rows[1]?.id;

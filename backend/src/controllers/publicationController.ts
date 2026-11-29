@@ -4,6 +4,29 @@ import { AuthRequest } from '../middlewares/authMiddleware';
 import { GeoService } from '../services/geoService';
 import { SocketService } from '../services/socketService';
 
+let tablesEnsured = false;
+async function ensureTables(): Promise<void> {
+  if (tablesEnsured) return;
+  try {
+    await query(`
+      CREATE TABLE IF NOT EXISTS contatos_desbloqueados (
+        id SERIAL PRIMARY KEY,
+        id_usuario INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        id_publicacao INT NOT NULL REFERENCES publicacoes(id) ON DELETE CASCADE,
+        criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        CONSTRAINT uq_contato_desbloqueado UNIQUE (id_usuario, id_publicacao)
+      );
+      CREATE INDEX IF NOT EXISTS idx_contatos_desbloqueados ON contatos_desbloqueados(id_usuario, id_publicacao);
+      INSERT INTO categorias (chave, nome, descricao, cor_badge, icone)
+      VALUES ('SOLICITACAO', 'Pedidos de Moradores', 'Solicitações de serviços, reparos e orçamentos feitas por cidadãos', '#8B5CF6', 'hand')
+      ON CONFLICT (chave) DO NOTHING;
+    `);
+    tablesEnsured = true;
+  } catch (e) {
+    console.warn('ensureTables warning:', e);
+  }
+}
+
 export class PublicationController {
   /**
    * Feed Georreferenciado:
@@ -11,6 +34,7 @@ export class PublicationController {
    */
   static async listFeed(req: AuthRequest, res: Response): Promise<void> {
     try {
+      await ensureTables();
       // Coordenadas de referência (do usuário logado ou passadas via query)
       let lat = req.query.lat ? parseFloat(req.query.lat as string) : (req.user?.latitude || -16.6799);
       let lon = req.query.lon ? parseFloat(req.query.lon as string) : (req.user?.longitude || -49.2550);
@@ -55,7 +79,8 @@ export class PublicationController {
           p.imagem_url, p.status, p.destaque, p.destaque_ate, p.editado_em, p.criado_em,
           p.id_autor,
           u.nome AS autor_nome, u.tipo AS autor_tipo,
-          calcular_distancia_km(p.latitude, p.longitude, $1, $2) AS distancia_km
+          calcular_distancia_km(p.latitude, p.longitude, $1, $2) AS distancia_km,
+          ${req.user ? `(EXISTS (SELECT 1 FROM contatos_desbloqueados cd WHERE cd.id_usuario = ${req.user.id} AND cd.id_publicacao = p.id) OR p.id_autor = ${req.user.id} OR '${req.user.tipo}' = 'ADMIN')` : 'FALSE'} AS contato_desbloqueado
         FROM publicacoes p
         JOIN categorias c ON p.categoria_chave = c.chave
         JOIN usuarios u ON p.id_autor = u.id
@@ -90,6 +115,7 @@ export class PublicationController {
    */
   static async getById(req: AuthRequest, res: Response): Promise<void> {
     try {
+      await ensureTables();
       const { id } = req.params;
       let lat = req.query.lat ? parseFloat(req.query.lat as string) : (req.user?.latitude || -16.6799);
       let lon = req.query.lon ? parseFloat(req.query.lon as string) : (req.user?.longitude || -49.2550);
@@ -113,19 +139,37 @@ export class PublicationController {
         return;
       }
 
-      // Checar se o usuário atual favoritou
+      const pub = result.rows[0];
+
+      // Checar se o usuário atual favoritou e se desbloqueou contato
       let favoritado = false;
+      let contatoDesbloqueado = false;
       if (req.user) {
         const favRes = await query(
           'SELECT 1 FROM favoritos WHERE id_usuario = $1 AND id_publicacao = $2',
           [req.user.id, id]
         );
         favoritado = favRes.rowCount !== null && favRes.rowCount > 0;
+
+        const isAuthor = pub.id_autor === req.user.id;
+        const isAdmin = req.user.tipo === 'ADMIN';
+        if (isAuthor || isAdmin) {
+          contatoDesbloqueado = true;
+        } else {
+          const unlockRes = await query(
+            'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
+            [req.user.id, id]
+          );
+          contatoDesbloqueado = unlockRes.rowCount !== null && unlockRes.rowCount > 0;
+        }
       }
 
+      pub.contato_desbloqueado = contatoDesbloqueado;
+
       res.json({
-        publicacao: result.rows[0],
-        favoritado
+        publicacao: pub,
+        favoritado,
+        contatoDesbloqueado
       });
     } catch (error: any) {
       console.error('Erro ao buscar publicação:', error);
@@ -621,6 +665,112 @@ export class PublicationController {
     } catch (error: any) {
       console.error('Erro ao destacar publicação:', error);
       res.status(500).json({ error: 'Erro interno ao impulsionar publicação com tokens.' });
+    }
+  }
+
+  /**
+   * Desbloqueio de contato e chat direto com 5 Tokens
+   */
+  static async desbloquearContato(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      await ensureTables();
+      if (!req.user) {
+        res.status(401).json({ error: 'Não autenticado.' });
+        return;
+      }
+
+      const pubId = parseInt(String(req.params.id), 10);
+      if (isNaN(pubId)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
+
+      const checkRes = await query('SELECT * FROM publicacoes WHERE id = $1', [pubId]);
+      if (checkRes.rowCount === 0) {
+        res.status(404).json({ error: 'Publicação não encontrada.' });
+        return;
+      }
+
+      const pub = checkRes.rows[0];
+      const isAuthor = pub.id_autor === req.user.id;
+      const isAdmin = req.user.tipo === 'ADMIN';
+
+      // Se for autor ou admin, o acesso já é livre
+      if (isAuthor || isAdmin) {
+        const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
+        res.json({
+          message: isAuthor ? 'Você é o próprio autor desta publicação.' : 'Acesso de administrador liberado.',
+          contatoDesbloqueado: true,
+          contato_telefone: pub.contato_telefone,
+          contato_whatsapp: pub.contato_whatsapp,
+          novoSaldo: parseFloat(userRes.rows[0]?.saldo_cash || '0')
+        });
+        return;
+      }
+
+      // Verificar se já desbloqueou anteriormente
+      const existingRes = await query(
+        'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
+        [req.user.id, pubId]
+      );
+      if (existingRes.rowCount && existingRes.rowCount > 0) {
+        const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
+        res.json({
+          message: 'Contato já liberado anteriormente nesta conta.',
+          contatoDesbloqueado: true,
+          contato_telefone: pub.contato_telefone,
+          contato_whatsapp: pub.contato_whatsapp,
+          novoSaldo: parseFloat(userRes.rows[0]?.saldo_cash || '0')
+        });
+        return;
+      }
+
+      const custoTokens = 5.00;
+
+      // Buscar saldo atualizado do usuário
+      const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
+      const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
+
+      if (saldoAtual < custoTokens) {
+        res.status(400).json({
+          error: `Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para liberar o contato e chat direto. Faça uma recarga rápida!`,
+          saldoAtual,
+          custoTokens
+        });
+        return;
+      }
+
+      // Debitar 5 tokens
+      const novoSaldo = saldoAtual - custoTokens;
+      await query('UPDATE usuarios SET saldo_cash = $1, atualizado_em = NOW() WHERE id = $2', [novoSaldo, req.user.id]);
+
+      // Registrar transação
+      await query(`
+        INSERT INTO transacoes_cash (id_usuario, tipo, valor, descricao)
+        VALUES ($1, 'DESBLOQUEIO_CONTATO', $2, $3)
+      `, [
+        req.user.id,
+        -custoTokens,
+        `Desbloqueio de contato/chat da publicação #${pub.id} ("${pub.titulo.substring(0, 30)}...") (-5.00 Tokens)`
+      ]);
+
+      // Inserir registro de desbloqueio
+      await query(`
+        INSERT INTO contatos_desbloqueados (id_usuario, id_publicacao)
+        VALUES ($1, $2)
+        ON CONFLICT (id_usuario, id_publicacao) DO NOTHING;
+      `, [req.user.id, pubId]);
+
+      res.json({
+        message: '🎉 Contato e chat liberados com sucesso (-5 Tokens)!',
+        contatoDesbloqueado: true,
+        contato_telefone: pub.contato_telefone,
+        contato_whatsapp: pub.contato_whatsapp,
+        novoSaldo
+      });
+    } catch (error: any) {
+      console.error('Erro ao desbloquear contato:', error);
+      res.status(500).json({ error: 'Erro interno ao desbloquear contato com tokens.' });
     }
   }
 }

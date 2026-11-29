@@ -210,7 +210,26 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_mensagens_conversa ON mensagens_chat(id_conversa, criado_em);
     `);
 
-    console.log('🎉 Todas as tabelas, índices e novos sistemas (Cash e Chat) foram migrados com sucesso!');
+    // 13. Tabela de Contatos Desbloqueados com Tokens (5 Tokens)
+    await query(`
+      CREATE TABLE IF NOT EXISTS contatos_desbloqueados (
+        id SERIAL PRIMARY KEY,
+        id_usuario INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        id_publicacao INT NOT NULL REFERENCES publicacoes(id) ON DELETE CASCADE,
+        criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        CONSTRAINT uq_contato_desbloqueado UNIQUE (id_usuario, id_publicacao)
+      );
+      CREATE INDEX IF NOT EXISTS idx_contatos_desbloqueados ON contatos_desbloqueados(id_usuario, id_publicacao);
+    `);
+
+    // 14. Categoria para Pedidos/Solicitações de Serviços de Moradores
+    await query(`
+      INSERT INTO categorias (chave, nome, descricao, cor_badge, icone)
+      VALUES ('SOLICITACAO', 'Pedidos de Moradores', 'Moradores solicitando serviços de eletricistas, reparos e orçamentos', '#8B5CF6', 'hand')
+      ON CONFLICT (chave) DO NOTHING;
+    `);
+
+    console.log('🎉 Todas as tabelas, índices e novos sistemas (Cash, Chat e Desbloqueio de Contatos) foram migrados com sucesso!');
   } catch (error) {
     console.error('❌ Erro executando migrações:', error);
     process.exit(1);
