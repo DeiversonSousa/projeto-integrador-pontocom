@@ -650,41 +650,61 @@ function renderPublicationCard(pub) {
         </div>
 
         <div class="pub-card-actions">
-          <button class="btn-primary" onclick="openDetailsModal(${pub.id})">
-            Ver Detalhes
-          </button>
-          ${(!isOwner && state.user) ? `
-            <button class="btn-card-action btn-chat" onclick="handleCardChatClick(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}', ${isUnlocked})" title="Conversar com autor">
-              💬 Chat ${(!isUnlocked && !isAdmin) ? '<span class="token-cost-badge">5🪙</span>' : ''}
+          <!-- Linha 1: Ações Principais do Usuário / Visitante -->
+          <div class="pub-card-actions-primary">
+            <button class="pub-btn pub-btn-details" onclick="openDetailsModal(${pub.id})" title="Ver todos os detalhes deste anúncio">
+              <span>Ver Detalhes</span>
+              <svg class="pub-btn-arrow" viewBox="0 0 20 20" fill="currentColor" width="16" height="16">
+                <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/>
+              </svg>
             </button>
-          ` : ''}
+
+            ${(!isOwner && state.user) ? `
+              <button class="pub-btn pub-btn-chat" onclick="handleCardChatClick(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}', ${isUnlocked})" title="Conversar diretamente pelo chat">
+                <span>💬 Chat</span>
+                ${(!isUnlocked && !isAdmin) ? '<span class="token-cost-pill">5🪙</span>' : ''}
+              </button>
+            ` : ''}
+
+            <div class="pub-card-quick-actions">
+              <button class="pub-btn-icon btn-share" onclick="sharePublication(${pub.id}, '${encodeURIComponent(pub.titulo)}')" title="Compartilhar aviso" aria-label="Compartilhar">
+                🔗
+              </button>
+              <button class="pub-btn-icon btn-fav" onclick="toggleFavorite(${pub.id}, this)" title="Salvar nos favoritos" aria-label="Favoritar">
+                ❤️
+              </button>
+            </div>
+          </div>
+
+          <!-- Linha 2: Barra de Gestão do Proprietário ou Administrador -->
           ${(isOwner || isAdmin) ? `
-            <button class="btn-card-action btn-edit" onclick="openEditModal(${pub.id})" title="Editar aviso">
-              ✏️ Editar
-            </button>
-            <button class="btn-card-action btn-delete" onclick="confirmDeletePublication(${pub.id})" title="Excluir aviso">
-              🗑️ Excluir
-            </button>
-          ` : ''}
-          ${(isOwner || isAdmin) ? (!isDestaque ? `
-            <button class="btn-card-action btn-destacar" onclick="confirmDestacarPublication(${pub.id})" title="Destacar este aviso no topo do feed com 15 Tokens">
-              ⭐ Destacar
-            </button>
-          ` : `
-            <span class="btn-card-action btn-destacado-badge" title="Publicação em destaque no topo do feed">
-              ⭐ No Topo
-            </span>
-          `) : (isDestaque ? `
-            <span class="btn-card-action btn-destacado-badge" title="Publicação em destaque no topo do feed">
-              ⭐ No Topo
-            </span>
+            <div class="pub-card-actions-owner">
+              ${!isDestaque ? `
+                <button class="pub-btn pub-btn-destacar" onclick="confirmDestacarPublication(${pub.id})" title="Destacar este anúncio no topo do feed com 15 Tokens">
+                  <span>⭐ Destacar</span>
+                  <span class="token-cost-pill token-cost-destacar">15🪙</span>
+                </button>
+              ` : `
+                <span class="pub-badge-destacado" title="Publicação em destaque no topo do feed">
+                  ⭐ No Topo
+                </span>
+              `}
+              <div class="pub-owner-tools">
+                <button class="pub-btn pub-btn-edit" onclick="openEditModal(${pub.id})" title="Editar aviso">
+                  ✏️ Editar
+                </button>
+                <button class="pub-btn pub-btn-delete" onclick="confirmDeletePublication(${pub.id})" title="Excluir aviso">
+                  🗑️ Excluir
+                </button>
+              </div>
+            </div>
+          ` : (isDestaque ? `
+            <div class="pub-card-actions-status">
+              <span class="pub-badge-destacado-banner" title="Publicação em destaque no topo do feed">
+                ⭐ Publicação em Destaque no Topo
+              </span>
+            </div>
           ` : '')}
-          <button class="btn-outline" onclick="sharePublication(${pub.id}, '${encodeURIComponent(pub.titulo)}')" title="Compartilhar">
-            🔗
-          </button>
-          <button class="btn-fav" onclick="toggleFavorite(${pub.id}, this)" title="Favoritar">
-            ❤️
-          </button>
         </div>
       </div>
     </article>
@@ -1099,56 +1119,58 @@ async function openDetailsModal(pubId) {
         </div>
       ` : ''}
 
-      <div style="display: flex; gap: 8px; flex-direction: column; margin-bottom: 16px;">
+      <div class="details-actions-stack">
         ${(!isOwner && state.user) ? (
           isUnlocked ? `
-            <button onclick="closeDetailsModal(); startChatWithUser(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}')" class="btn-primary" style="background:#0284c7; border-color:#0284c7; justify-content:center;">
+            <button onclick="closeDetailsModal(); startChatWithUser(${pub.id_autor}, ${pub.id}, '${escapeAttr(pub.autor_nome)}', '${escapeAttr(pub.titulo)}')" class="btn-details-action btn-details-chat-unlocked">
               💬 Conversar com ${escapeHtml(pub.autor_nome)} no Chat
             </button>
           ` : `
-            <button onclick="unlockContactForPublication(${pub.id}, 'chat')" class="btn-primary" style="background:#0284c7; border-color:#0284c7; justify-content:center;">
-              💬 Conversar no Chat <span style="font-size:0.75rem; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:10px; margin-left:6px;">🔒 5 Tokens</span>
+            <button onclick="unlockContactForPublication(${pub.id}, 'chat')" class="btn-details-action btn-details-chat-locked">
+              <span>💬 Conversar no Chat</span>
+              <span class="token-cost-pill" style="margin-left:6px;">🔒 5 Tokens</span>
             </button>
           `
         ) : ''}
 
-        <a href="${gmapsUrl}" target="_blank" class="btn-primary" style="text-decoration:none; text-align:center;">
+        <a href="${gmapsUrl}" target="_blank" class="btn-details-action btn-details-maps">
           🗺️ Como Chegar (Google Maps)
         </a>
 
         ${cleanWpp ? (
           isUnlocked ? `
-            <a href="${wppLink}" target="_blank" class="btn-outline" style="text-decoration:none; background:#22c55e; color:white; border-color:#22c55e; justify-content:center;">
+            <a href="${wppLink}" target="_blank" class="btn-details-action btn-details-wpp-unlocked">
               💬 Conversar no WhatsApp
             </a>
           ` : `
-            <button onclick="unlockContactForPublication(${pub.id}, 'whatsapp')" class="btn-outline" style="text-decoration:none; background:#22c55e; color:white; border-color:#22c55e; justify-content:center; opacity:0.95;">
-              💬 Conversar no WhatsApp <span style="font-size:0.75rem; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:10px; margin-left:6px;">🔒 5 Tokens</span>
+            <button onclick="unlockContactForPublication(${pub.id}, 'whatsapp')" class="btn-details-action btn-details-wpp-locked">
+              <span>💬 Conversar no WhatsApp</span>
+              <span class="token-cost-pill" style="margin-left:6px;">🔒 5 Tokens</span>
             </button>
           `
         ) : ''}
 
         ${(isOwner || isAdmin) ? `
-          <div style="display:flex; gap:8px;">
-            <button onclick="closeDetailsModal(); openEditModal(${pub.id})" class="btn-outline" style="flex:1; justify-content:center; color:#92400e; border-color:#f59e0b; background:#fef3c7;">
+          <div class="details-owner-actions-row">
+            <button onclick="closeDetailsModal(); openEditModal(${pub.id})" class="btn-details-action btn-details-edit">
               ✏️ Editar
             </button>
-            <button onclick="closeDetailsModal(); confirmDeletePublication(${pub.id})" class="btn-outline" style="flex:1; justify-content:center; color:#b91c1c; border-color:#fca5a5; background:#fee2e2;">
+            <button onclick="closeDetailsModal(); confirmDeletePublication(${pub.id})" class="btn-details-action btn-details-delete">
               🗑️ Excluir
             </button>
           </div>
         ` : ''}
 
         ${(isOwner || isAdmin) ? (!isDestaque ? `
-          <button onclick="closeDetailsModal(); confirmDestacarPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; color:#ffffff; font-weight:700;">
+          <button onclick="closeDetailsModal(); confirmDestacarPublication(${pub.id})" class="btn-details-action btn-details-destacar">
             ⭐ Impulsionar / Destacar Post (15 Tokens)
           </button>
         ` : `
-          <div style="background: rgba(245, 158, 11, 0.15); border: 1px solid #f59e0b; border-radius: 8px; padding: 10px 14px; font-size: 0.85rem; font-weight: 700; color: #d97706; text-align: center;">
+          <div class="details-destacado-status-banner">
             ⭐ Esta publicação está ativa no topo com o selo de Destaque
           </div>
         `) : (isDestaque ? `
-          <div style="background: rgba(245, 158, 11, 0.15); border: 1px solid #f59e0b; border-radius: 8px; padding: 10px 14px; font-size: 0.85rem; font-weight: 700; color: #d97706; text-align: center;">
+          <div class="details-destacado-status-banner">
             ⭐ Esta publicação está ativa no topo com o selo de Destaque
           </div>
         ` : '')}
