@@ -694,6 +694,14 @@ export class PublicationController {
       }
 
       const pub = checkRes.rows[0];
+      const isOwner = pub.id_autor === req.user.id;
+      const isAdmin = req.user.tipo === 'ADMIN';
+
+      if (!isOwner && !isAdmin) {
+        res.status(403).json({ error: 'Apenas o proprietário (autor) desta publicação pode impulsioná-la ou destacá-la no topo do feed.' });
+        return;
+      }
+
       const hoje = new Date();
       const jaDestacado = pub.destaque === true && (!pub.destaque_ate || new Date(pub.destaque_ate) > hoje);
       if (jaDestacado) {
@@ -816,7 +824,7 @@ export class PublicationController {
         return;
       }
 
-      // Regra dos 3 Ninjas do GetNinjas: Limite máximo de contatos concorrentes para pedidos de moradores
+      // Regra dos 3 Prestadores do PontoCom: Limite máximo de contatos concorrentes para pedidos de moradores
       if (pub.categoria_chave === 'SOLICITACAO') {
         const countRes = await query(
           'SELECT COUNT(*)::int AS total FROM contatos_desbloqueados WHERE id_publicacao = $1',
@@ -826,7 +834,7 @@ export class PublicationController {
         const maxVagas = pub.limite_propostas || 3;
         if (totalUnlocks >= maxVagas) {
           res.status(400).json({
-            error: `Limite de ${maxVagas} prestadores concorrentes atingido para este pedido de morador (Regra dos 3 Ninjas do GetNinjas). As vagas para envio de orçamento foram esgotadas.`,
+            error: `Limite de ${maxVagas} prestadores concorrentes atingido para este pedido de morador (Regra dos 3 Prestadores do PontoCom). As vagas para envio de orçamento foram esgotadas.`,
             limiteAtingido: true,
             totalUnlocks,
             maxVagas
@@ -885,7 +893,7 @@ export class PublicationController {
   }
 
   /**
-   * Enviar Proposta Formal de Orçamento (GetNinjas)
+   * Enviar Proposta Formal de Orçamento (PontoCom)
    */
   static async enviarProposta(req: AuthRequest, res: Response): Promise<void> {
     try {
@@ -1092,7 +1100,7 @@ export class PublicationController {
   }
 
   /**
-   * Avaliar Prestador após conclusão do serviço (GetNinjas Avaliação Ninja)
+   * Avaliar Prestador após conclusão do serviço (Avaliação PontoCom)
    */
   static async avaliarPrestador(req: AuthRequest, res: Response): Promise<void> {
     try {

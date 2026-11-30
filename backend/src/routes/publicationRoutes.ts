@@ -22,7 +22,7 @@ router.post('/:id/destacar', authenticate, PublicationController.destacar);
 // Desbloqueio de contato e chat direto com 5 Tokens
 router.post('/:id/desbloquear-contato', authenticate, PublicationController.desbloquearContato);
 
-// Diferenciais GetNinjas: Orçamentos formais e avaliações de prestadores
+// Diferenciais PontoCom: Orçamentos formais e avaliações de prestadores
 router.get('/:id/propostas', authenticate, PublicationController.listarPropostas);
 router.post('/:id/propostas', authenticate, PublicationController.enviarProposta);
 router.put('/:id/propostas/:propostaId/aceitar', authenticate, PublicationController.aceitarProposta);

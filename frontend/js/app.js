@@ -529,7 +529,7 @@ async function loadFeed(showSkeleton = true) {
 
     let pubs = data.publicacoes || [];
 
-    // Filtro exclusivo do Mural GetNinjas: pedidos com vagas restantes (< 3)
+    // Filtro exclusivo do Mural PontoCom: pedidos com vagas restantes (< 3)
     if (isNinjaMural) {
       pubs = pubs.filter(p => {
         const total = parseInt(p.total_desbloqueios || 0, 10);
@@ -540,7 +540,7 @@ async function loadFeed(showSkeleton = true) {
 
     if (statsText) {
       if (isNinjaMural) {
-        statsText.innerText = `⚡ ${pubs.length} ${pubs.length === 1 ? 'oportunidade com vaga aberta' : 'oportunidades com vagas abertas'} no GetNinjas (até ${state.radiusKm.toFixed(1)} km)`;
+        statsText.innerText = `⚡ ${pubs.length} ${pubs.length === 1 ? 'oportunidade com vaga aberta' : 'oportunidades com vagas abertas'} no PontoCom (até ${state.radiusKm.toFixed(1)} km)`;
       } else {
         statsText.innerText = `${pubs.length} ${pubs.length === 1 ? 'aviso encontrado' : 'avisos encontrados'} em até ${state.radiusKm.toFixed(1)} km`;
       }
@@ -666,7 +666,7 @@ function renderPublicationCard(pub) {
               🗑️ Excluir
             </button>
           ` : ''}
-          ${!isDestaque ? `
+          ${(isOwner || isAdmin) ? (!isDestaque ? `
             <button class="btn-card-action btn-destacar" onclick="confirmDestacarPublication(${pub.id})" title="Destacar este aviso no topo do feed com 15 Tokens">
               ⭐ Destacar
             </button>
@@ -674,7 +674,11 @@ function renderPublicationCard(pub) {
             <span class="btn-card-action btn-destacado-badge" title="Publicação em destaque no topo do feed">
               ⭐ No Topo
             </span>
-          `}
+          `) : (isDestaque ? `
+            <span class="btn-card-action btn-destacado-badge" title="Publicação em destaque no topo do feed">
+              ⭐ No Topo
+            </span>
+          ` : '')}
           <button class="btn-outline" onclick="sharePublication(${pub.id}, '${encodeURIComponent(pub.titulo)}')" title="Compartilhar">
             🔗
           </button>
@@ -867,7 +871,7 @@ async function openDetailsModal(pubId) {
 
     const titleEl = document.getElementById('detailsModalTitle');
     if (titleEl) {
-      titleEl.innerText = isSolicitacao ? '🙋 Detalhes da Solicitação de Serviço (GetNinjas)' : 'Detalhes da Ação Comunitária';
+      titleEl.innerText = isSolicitacao ? '🙋 Detalhes da Solicitação de Serviço (PontoCom)' : 'Detalhes da Ação Comunitária';
     }
 
     body.innerHTML = `
@@ -900,11 +904,11 @@ async function openDetailsModal(pubId) {
         ${escapeHtml(pub.descricao)}
       </div>
 
-      <!-- Card Especial GetNinjas para Solicitação de Moradores -->
+      <!-- Card Especial PontoCom para Solicitação de Moradores -->
       ${isSolicitacao ? `
         <div class="ninja-details-card">
           <div class="ninja-details-header">
-            <span class="ninja-lead-badge">⚡ Oportunidade GetNinjas</span>
+            <span class="ninja-lead-badge">⚡ Oportunidade PontoCom</span>
             <span class="ninja-quota-pill ${isEsgotado ? 'esgotado' : 'disponivel'}">
               ${isEsgotado ? '🔴 3/3 Vagas Esgotadas' : `🟢 ${totalUnlocks}/${maxVagas} Propostas (${vagasRestantes} vagas abertas)`}
             </span>
@@ -930,12 +934,12 @@ async function openDetailsModal(pubId) {
           </div>
 
           <div class="ninja-rule-note">
-            🛡️ <strong>Regra dos 3 Ninjas:</strong> Apenas até 3 profissionais de confiança podem liberar este contato, garantindo atendimento focado e protegendo o morador contra dezenas de ligações.
+            🛡️ <strong>Regra dos 3 Prestadores:</strong> Apenas até 3 profissionais de confiança podem liberar este contato, garantindo atendimento focado e protegendo o morador contra dezenas de ligações.
           </div>
         </div>
       ` : ''}
 
-      <!-- Reputação Ninja do Prestador de Serviços -->
+      <!-- Reputação PontoCom do Prestador de Serviços -->
       ${(!isSolicitacao && pub.autor_tipo !== 'CIDADAO') ? `
         <div class="ninja-reputation-card">
           <div class="ninja-reputation-header">
@@ -1000,13 +1004,13 @@ async function openDetailsModal(pubId) {
           <div class="details-unlock-desc">
             ${isSolicitacao 
               ? (isEsgotado 
-                  ? 'Este pedido atingiu o limite de 3 prestadores do GetNinjas. Não é mais possível desbloquear este contato.' 
+                  ? 'Este pedido atingiu o limite de 3 prestadores do PontoCom. Não é mais possível desbloquear este contato.' 
                   : `Restam <strong>${vagasRestantes} vagas</strong> para envio de proposta. Desbloqueie com 5 Tokens para conversar no chat, ver telefone completo e enviar orçamento formal.`)
               : 'Para conversar com o anunciante no Chat e liberar o WhatsApp e telefone completo, aplique 5.00 Tokens da sua carteira.'}
           </div>
           ${!isEsgotado ? `
             <button onclick="unlockContactForPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; padding:10px 14px; font-weight:700;">
-              🔓 Liberar Contato & Vaga GetNinjas (5 Tokens)
+              🔓 Liberar Contato & Vaga PontoCom (5 Tokens)
             </button>
           ` : `
             <div class="badge-esgotado-notice">
@@ -1020,7 +1024,7 @@ async function openDetailsModal(pubId) {
       ${(isSolicitacao && isUnlocked && !isOwner) ? `
         <div class="ninja-action-box">
           <button onclick="openPropostaModal(${pub.id})" class="btn-primary" style="background:#2563eb; width:100%; justify-content:center; padding:12px 16px; font-weight:700; font-size:0.95rem;">
-            📋 Enviar Orçamento Formal ao Cliente (GetNinjas)
+            📋 Enviar Orçamento Formal ao Cliente (PontoCom)
           </button>
         </div>
       ` : ''}
@@ -1135,7 +1139,7 @@ async function openDetailsModal(pubId) {
           </div>
         ` : ''}
 
-        ${!isDestaque ? `
+        ${(isOwner || isAdmin) ? (!isDestaque ? `
           <button onclick="closeDetailsModal(); confirmDestacarPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; color:#ffffff; font-weight:700;">
             ⭐ Impulsionar / Destacar Post (15 Tokens)
           </button>
@@ -1143,7 +1147,11 @@ async function openDetailsModal(pubId) {
           <div style="background: rgba(245, 158, 11, 0.15); border: 1px solid #f59e0b; border-radius: 8px; padding: 10px 14px; font-size: 0.85rem; font-weight: 700; color: #d97706; text-align: center;">
             ⭐ Esta publicação está ativa no topo com o selo de Destaque
           </div>
-        `}
+        `) : (isDestaque ? `
+          <div style="background: rgba(245, 158, 11, 0.15); border: 1px solid #f59e0b; border-radius: 8px; padding: 10px 14px; font-size: 0.85rem; font-weight: 700; color: #d97706; text-align: center;">
+            ⭐ Esta publicação está ativa no topo com o selo de Destaque
+          </div>
+        ` : '')}
       </div>
 
       <div class="details-footer-report">
@@ -1489,9 +1497,9 @@ function toggleBoostSelection(isBoost) {
 }
 
 function handleCategoryChange(cat) {
-  const ninjaFields = document.getElementById('getNinjasRequestFields');
-  if (ninjaFields) {
-    ninjaFields.style.display = (cat === 'SOLICITACAO') ? 'block' : 'none';
+  const pontocomFields = document.getElementById('pontocomRequestFields');
+  if (pontocomFields) {
+    pontocomFields.style.display = (cat === 'SOLICITACAO') ? 'block' : 'none';
   }
 }
 
@@ -1505,19 +1513,19 @@ function setNewPubType(type) {
   const lblTitulo = document.getElementById('lblNewPubTitulo');
   const hintTitulo = document.getElementById('hintNewPubTitulo');
   const roleBadge = document.getElementById('newPubRoleBadge');
-  const ninjaFields = document.getElementById('getNinjasRequestFields');
+  const pontocomFields = document.getElementById('pontocomRequestFields');
 
   if (type === 'SOLICITACAO') {
     if (btnSolicitacao) btnSolicitacao.classList.add('active');
     if (btnOferta) btnOferta.classList.remove('active');
-    if (heading) heading.innerText = '🙋 Solicitar Serviço na Região (GetNinjas)';
+    if (heading) heading.innerText = '🙋 Solicitar Serviço na Região (PontoCom)';
     if (subheading) subheading.innerText = 'Descreva o reparo ou serviço que você precisa em sua residência para receber até 3 orçamentos de profissionais locais.';
     if (selectCat) selectCat.value = 'SOLICITACAO';
     if (lblTitulo) lblTitulo.innerText = 'O que você precisa consertar ou contratar? *';
     if (inputTitulo) inputTitulo.placeholder = 'Ex: Preciso de eletricista para trocar padrão e disjuntores';
     if (hintTitulo) hintTitulo.innerText = 'Diga qual serviço você está buscando (eletricista, encanador, pedreiro, etc.)';
     if (roleBadge) roleBadge.innerText = 'MORADOR / PEDIDO';
-    if (ninjaFields) ninjaFields.style.display = 'block';
+    if (pontocomFields) pontocomFields.style.display = 'block';
   } else {
     if (btnSolicitacao) btnSolicitacao.classList.remove('active');
     if (btnOferta) btnOferta.classList.add('active');
@@ -1528,7 +1536,7 @@ function setNewPubType(type) {
     if (inputTitulo) inputTitulo.placeholder = 'Ex: Eletricista Residencial e Comercial 24 Horas';
     if (hintTitulo) hintTitulo.innerText = 'Dê um título claro e objetivo para a comunidade.';
     if (roleBadge) roleBadge.innerText = state.user?.tipo || 'ORGANIZAÇÃO';
-    if (ninjaFields) ninjaFields.style.display = 'none';
+    if (pontocomFields) pontocomFields.style.display = 'none';
   }
 }
 
@@ -2269,7 +2277,7 @@ async function unlockContactForPublication(pubId, actionAfter = null) {
     if (!res.ok) {
       if (data.limiteAtingido) {
         await showCustomDialog({
-          title: '🔴 Limite de Vagas Atingido (GetNinjas)',
+          title: '🔴 Limite de Vagas Atingido (PontoCom)',
           message: data.error,
           confirmText: 'Entendido',
           cancelText: 'Fechar'
@@ -2837,7 +2845,7 @@ async function startChatWithUser(targetUserId, pubId, authorName, pubTitle) {
 }
 
 // ==========================================================================
-// DIFERENCIAIS GETNINJAS: ORÇAMENTOS FORMAIS E AVALIAÇÃO DE PRESTADORES
+// DIFERENCIAIS PONTOCOM: ORÇAMENTOS FORMAIS E AVALIAÇÃO DE PRESTADORES
 // ==========================================================================
 
 function openPropostaModal(pubId) {

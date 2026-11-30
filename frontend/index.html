@@ -175,8 +175,8 @@
         <button class="tab-btn active" data-cat="TODAS">
           <span class="tab-icon">🌐</span> Todas as Ações
         </button>
-        <button class="tab-btn ninja-filter-btn" data-cat="NINJA_MURAL" title="Mural GetNinjas: Pedidos de moradores com vagas abertas para envio de orçamento">
-          <span class="tab-icon">⚡</span> Mural GetNinjas (Vagas Abertas)
+        <button class="tab-btn ninja-filter-btn" data-cat="NINJA_MURAL" title="Mural PontoCom: Pedidos de moradores com vagas abertas para envio de orçamento">
+          <span class="tab-icon">⚡</span> Mural PontoCom (Vagas Abertas)
         </button>
         <button class="tab-btn" data-cat="SOLICITACAO">
           <span class="tab-icon">🙋</span> Pedidos de Moradores
@@ -294,11 +294,11 @@
               </div>
             </div>
 
-            <!-- Campos Específicos GetNinjas (Exibidos ao solicitar serviço) -->
-            <div id="getNinjasRequestFields" class="ninja-request-box" style="display:none;">
+            <!-- Campos Específicos PontoCom (Exibidos ao solicitar serviço) -->
+            <div id="pontocomRequestFields" class="ninja-request-box" style="display:none;">
               <div class="ninja-request-box-header">
-                <span class="ninja-badge-label">⚡ Solicitação de Serviço GetNinjas</span>
-                <span class="ninja-quota-info">🛡️ Regra dos 3 Ninjas: Limite de 3 orçamentos para sua tranquilidade</span>
+                <span class="ninja-badge-label">⚡ Solicitação de Serviço PontoCom</span>
+                <span class="ninja-quota-info">🛡️ Regra dos 3 Prestadores: Limite de 3 orçamentos para sua tranquilidade</span>
               </div>
               <div class="form-row">
                 <div class="form-group">
@@ -836,7 +836,7 @@
     </div>
   </div>
 
-  <!-- Modal de Envio de Proposta Formal de Orçamento (GetNinjas) -->
+  <!-- Modal de Envio de Proposta Formal de Orçamento (PontoCom) -->
   <div id="propostaModal" class="modal-overlay" onclick="handleModalOverlayClick(event, 'propostaModal')">
     <div class="modal-card modal-md">
       <div class="modal-header">
@@ -874,7 +874,7 @@
     </div>
   </div>
 
-  <!-- Modal de Avaliação de Prestador (GetNinjas) -->
+  <!-- Modal de Avaliação de Prestador (PontoCom) -->
   <div id="avaliacaoModal" class="modal-overlay" onclick="handleModalOverlayClick(event, 'avaliacaoModal')">
     <div class="modal-card modal-sm">
       <div class="modal-header">

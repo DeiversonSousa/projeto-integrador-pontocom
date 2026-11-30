@@ -229,7 +229,7 @@ async function runMigrations() {
       ON CONFLICT (chave) DO NOTHING;
     `);
 
-    // 15. Diferenciais GetNinjas: Metadados de Pedidos e Reputação de Prestadores
+    // 15. Diferenciais PontoCom: Metadados de Pedidos e Reputação de Prestadores
     await query(`
       ALTER TABLE publicacoes 
         ADD COLUMN IF NOT EXISTS urgencia VARCHAR(50) DEFAULT 'SEMANA',
@@ -245,7 +245,7 @@ async function runMigrations() {
         ADD COLUMN IF NOT EXISTS total_avaliacoes INT DEFAULT 0;
     `);
 
-    // 16. Propostas Formais de Orçamento (GetNinjas)
+    // 16. Propostas Formais de Orçamento (PontoCom)
     await query(`
       CREATE TABLE IF NOT EXISTS propostas_orcamento (
         id SERIAL PRIMARY KEY,
@@ -261,7 +261,7 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_propostas_prestador ON propostas_orcamento(id_prestador);
     `);
 
-    // 17. Sistema de Avaliação & Reputação Ninja (GetNinjas)
+    // 17. Sistema de Avaliação & Reputação de Prestadores (PontoCom)
     await query(`
       CREATE TABLE IF NOT EXISTS avaliacoes_prestador (
         id SERIAL PRIMARY KEY,
@@ -275,7 +275,7 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_avaliacoes_prestador ON avaliacoes_prestador(id_prestador);
     `);
 
-    console.log('🎉 Todas as tabelas, índices e novos sistemas (Cash, Chat, Desbloqueio e Diferenciais GetNinjas) foram migrados com sucesso!');
+    console.log('🎉 Todas as tabelas, índices e novos sistemas (Cash, Chat, Desbloqueio e Diferenciais PontoCom) foram migrados com sucesso!');
   } catch (error) {
     console.error('❌ Erro executando migrações:', error);
     process.exit(1);

@@ -24,7 +24,7 @@ async function runSeed() {
     const senhaPadrao = await bcrypt.hash('123456', 10);
     const senhaAdmin = await bcrypt.hash('admin123', 10);
 
-    // 3. Usuários (Admin, Organizações, Cidadão) com saldo de Cash e Reputação GetNinjas
+    // 3. Usuários (Admin, Organizações, Cidadão) com saldo de Cash e Reputação PontoCom
     const resUsuarios = await query(`
       INSERT INTO usuarios (nome, email, senha_hash, tipo, telefone, documento, endereco_texto, latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse, saldo_cash, verificado, servicos_concluidos, nota_media, total_avaliacoes)
       VALUES
@@ -261,7 +261,7 @@ async function runSeed() {
       }
     }
 
-    // 7. Demonstração de Proposta GetNinjas e Avaliação
+    // 7. Demonstração de Proposta PontoCom e Avaliação
     if (idPubSolicitacao && idEletricista && idLucas) {
       // Marcos desbloqueou a solicitação de Lucas
       await query(`
@@ -287,7 +287,7 @@ async function runSeed() {
       }
     }
 
-    console.log('✅ Seed executado com sucesso! Usuários, publicações com destaques, chat e diferenciais GetNinjas criados.');
+    console.log('✅ Seed executado com sucesso! Usuários, publicações com destaques, chat e diferenciais PontoCom criados.');
   } catch (error) {
     console.error('❌ Erro no seed:', error);
     process.exit(1);
