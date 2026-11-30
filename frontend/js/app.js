@@ -529,7 +529,7 @@ async function loadFeed(showSkeleton = true) {
 
     let pubs = data.publicacoes || [];
 
-    // Filtro exclusivo do Mural PontoCom: pedidos com vagas restantes (< 3)
+    // Filtro exclusivo do Mural de Oportunidades: pedidos com vagas restantes (< 3)
     if (isNinjaMural) {
       pubs = pubs.filter(p => {
         const total = parseInt(p.total_desbloqueios || 0, 10);
@@ -540,7 +540,7 @@ async function loadFeed(showSkeleton = true) {
 
     if (statsText) {
       if (isNinjaMural) {
-        statsText.innerText = `⚡ ${pubs.length} ${pubs.length === 1 ? 'oportunidade com vaga aberta' : 'oportunidades com vagas abertas'} no PontoCom (até ${state.radiusKm.toFixed(1)} km)`;
+        statsText.innerText = `⚡ ${pubs.length} ${pubs.length === 1 ? 'oportunidade com vaga aberta' : 'oportunidades com vagas abertas'} no Mural (até ${state.radiusKm.toFixed(1)} km)`;
       } else {
         statsText.innerText = `${pubs.length} ${pubs.length === 1 ? 'aviso encontrado' : 'avisos encontrados'} em até ${state.radiusKm.toFixed(1)} km`;
       }
