@@ -36,7 +36,11 @@ export class ModerationController {
    */
   static async approve(req: AuthRequest, res: Response): Promise<void> {
     try {
-      const { id } = req.params;
+      const id = parseInt(String(req.params.id), 10);
+      if (isNaN(id)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
 
       const updateRes = await query(`
         UPDATE publicacoes
@@ -71,7 +75,11 @@ export class ModerationController {
    */
   static async reject(req: AuthRequest, res: Response): Promise<void> {
     try {
-      const { id } = req.params;
+      const id = parseInt(String(req.params.id), 10);
+      if (isNaN(id)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
       const { motivo_reprovacao } = req.body;
 
       if (!motivo_reprovacao || motivo_reprovacao.trim().length < 5) {
@@ -131,13 +139,23 @@ export class ModerationController {
    */
   static async suspendPublication(req: AuthRequest, res: Response): Promise<void> {
     try {
-      const { id } = req.params;
+      const id = parseInt(String(req.params.id), 10);
+      if (isNaN(id)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
 
-      await query(`
+      const pubUpdate = await query(`
         UPDATE publicacoes
-        SET status = 'REPROVADO', motivo_reprovacao = 'Publicação suspensa preventivamente pela moderação após denúncias comunitárias.'
-        WHERE id = $1;
+        SET status = 'REPROVADO', motivo_reprovacao = 'Publicação suspensa preventivamente pela moderação após denúncias comunitárias.', atualizado_em = NOW()
+        WHERE id = $1
+        RETURNING id;
       `, [id]);
+
+      if (pubUpdate.rowCount === 0) {
+        res.status(404).json({ error: 'Publicação não encontrada.' });
+        return;
+      }
 
       await query(`
         UPDATE denuncias

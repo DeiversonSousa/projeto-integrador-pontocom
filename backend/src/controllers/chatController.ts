@@ -89,10 +89,10 @@ export class ChatController {
 
       const { destinatario_id, id_publicacao } = req.body;
       const targetUserId = parseInt(destinatario_id, 10);
-      const pubId = id_publicacao ? parseInt(id_publicacao, 10) : null;
+      const pubId = id_publicacao !== undefined && id_publicacao !== null && id_publicacao !== '' ? parseInt(id_publicacao, 10) : null;
 
-      if (isNaN(targetUserId)) {
-        res.status(400).json({ error: 'ID do destinatário é obrigatório e inválido.' });
+      if (isNaN(targetUserId) || (pubId !== null && isNaN(pubId))) {
+        res.status(400).json({ error: 'IDs informados são inválidos.' });
         return;
       }
 
@@ -112,22 +112,18 @@ export class ChatController {
       if (pubId && req.user.tipo !== 'ADMIN') {
         const pubCheck = await query('SELECT id_autor FROM publicacoes WHERE id = $1', [pubId]);
         if (pubCheck.rowCount && pubCheck.rows[0].id_autor !== req.user.id) {
-          try {
-            const unlockCheck = await query(
-              'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
-              [req.user.id, pubId]
-            );
-            if (!unlockCheck.rowCount || unlockCheck.rowCount === 0) {
-              res.status(403).json({
-                error: 'É necessário liberar o contato e o chat desta publicação com 5 Tokens.',
-                precisaDesbloquear: true,
-                idPublicacao: pubId,
-                custoTokens: 5.0
-              });
-              return;
-            }
-          } catch (e) {
-            // Tabela pode estar sendo inicializada
+          const unlockCheck = await query(
+            'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
+            [req.user.id, pubId]
+          );
+          if (!unlockCheck.rowCount || unlockCheck.rowCount === 0) {
+            res.status(403).json({
+              error: 'É necessário liberar o contato e o chat desta publicação com 5 Tokens.',
+              precisaDesbloquear: true,
+              idPublicacao: pubId,
+              custoTokens: 5.0
+            });
+            return;
           }
         }
       }

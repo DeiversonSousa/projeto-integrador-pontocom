@@ -22,6 +22,11 @@ export class UserController {
         endereco_texto
       } = req.body;
 
+      const raioNum = raio_alcance_km !== undefined ? parseFloat(raio_alcance_km) : null;
+      const limiteNum = limite_diario_notificacoes !== undefined ? parseInt(limite_diario_notificacoes, 10) : null;
+      const latNum = latitude !== undefined ? parseFloat(latitude) : null;
+      const lonNum = longitude !== undefined ? parseFloat(longitude) : null;
+
       const updateRes = await query(`
         UPDATE usuarios
         SET 
@@ -33,13 +38,13 @@ export class UserController {
           endereco_texto = COALESCE($6, endereco_texto),
           atualizado_em = NOW()
         WHERE id = $7
-        RETURNING id, nome, email, tipo, latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse, atualizado_em;
+        RETURNING id, nome, email, tipo, latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse, saldo_cash, atualizado_em;
       `, [
-        raio_alcance_km !== undefined ? parseFloat(raio_alcance_km) : null,
-        limite_diario_notificacoes !== undefined ? parseInt(limite_diario_notificacoes, 10) : null,
-        categorias_interesse || null,
-        latitude !== undefined ? parseFloat(latitude) : null,
-        longitude !== undefined ? parseFloat(longitude) : null,
+        raioNum !== null && !isNaN(raioNum) ? raioNum : null,
+        limiteNum !== null && !isNaN(limiteNum) ? limiteNum : null,
+        Array.isArray(categorias_interesse) ? categorias_interesse : null,
+        latNum !== null && !isNaN(latNum) ? latNum : null,
+        lonNum !== null && !isNaN(lonNum) ? lonNum : null,
         endereco_texto || null,
         req.user.id
       ]);
@@ -194,8 +199,8 @@ export class UserController {
       const { valor, metodo } = req.body;
       const quantia = parseFloat(valor);
 
-      if (isNaN(quantia) || quantia <= 0) {
-        res.status(400).json({ error: 'Informe um valor válido de recarga maior que zero.' });
+      if (isNaN(quantia) || quantia <= 0 || quantia > 100000) {
+        res.status(400).json({ error: 'Informe um valor válido de recarga entre 1 e 100.000 Tokens.' });
         return;
       }
 

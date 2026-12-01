@@ -25,6 +25,9 @@ export class AuthController {
         categorias_interesse = ['SERVICO', 'PROMOCAO', 'SOCIAL']
       } = req.body;
 
+      // Impedir escalonamento de privilégio no cadastro público (apenas CIDADAO ou ORGANIZACAO)
+      const tipoPermitido = tipo === 'ORGANIZACAO' ? 'ORGANIZACAO' : 'CIDADAO';
+
       if (!nome || !email || !senha) {
         res.status(400).json({ error: 'Nome, email e senha são obrigatórios.' });
         return;
@@ -50,7 +53,7 @@ export class AuthController {
         nome.trim(),
         email.toLowerCase().trim(),
         senha_hash,
-        tipo,
+        tipoPermitido,
         telefone,
         documento,
         endereco_texto,

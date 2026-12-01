@@ -1,8 +1,24 @@
 import { Request, Response } from 'express';
-import { query } from '../config/db';
+import { PoolClient } from 'pg';
+import { query, pool } from '../config/db';
 import { AuthRequest } from '../middlewares/authMiddleware';
 import { GeoService } from '../services/geoService';
 import { SocketService } from '../services/socketService';
+
+async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
 let tablesEnsured = false;
 async function ensureTables(): Promise<void> {
@@ -94,8 +110,9 @@ export class PublicationController {
       let pIndex = 4;
 
       if (categoria && categoria !== 'TODAS') {
+        const catFilter = categoria === 'NINJA_MURAL' ? 'SOLICITACAO' : categoria;
         conditions.push(`p.categoria_chave = $${pIndex}`);
-        params.push(categoria);
+        params.push(catFilter);
         pIndex++;
       }
 
@@ -103,6 +120,14 @@ export class PublicationController {
         conditions.push(`(p.titulo ILIKE $${pIndex} OR p.descricao ILIKE $${pIndex} OR p.endereco ILIKE $${pIndex})`);
         params.push(`%${busca}%`);
         pIndex++;
+      }
+
+      let unlockSelectExpr = 'FALSE';
+      if (req.user) {
+        const userIdParam = pIndex++;
+        const isAdminParam = pIndex++;
+        params.push(req.user.id, req.user.tipo === 'ADMIN');
+        unlockSelectExpr = `($${isAdminParam}::boolean OR p.id_autor = $${userIdParam} OR EXISTS (SELECT 1 FROM contatos_desbloqueados cd WHERE cd.id_usuario = $${userIdParam} AND cd.id_publicacao = p.id))`;
       }
 
       const sql = `
@@ -122,7 +147,7 @@ export class PublicationController {
           (SELECT COUNT(*)::int FROM contatos_desbloqueados cd WHERE cd.id_publicacao = p.id) AS total_desbloqueios,
           (SELECT COUNT(*)::int FROM propostas_orcamento po WHERE po.id_publicacao = p.id) AS total_propostas,
           calcular_distancia_km(p.latitude, p.longitude, $1, $2) AS distancia_km,
-          ${req.user ? `(EXISTS (SELECT 1 FROM contatos_desbloqueados cd WHERE cd.id_usuario = ${req.user.id} AND cd.id_publicacao = p.id) OR p.id_autor = ${req.user.id} OR '${req.user.tipo}' = 'ADMIN')` : 'FALSE'} AS contato_desbloqueado
+          ${unlockSelectExpr} AS contato_desbloqueado
         FROM publicacoes p
         JOIN categorias c ON p.categoria_chave = c.chave
         JOIN usuarios u ON p.id_autor = u.id
@@ -158,7 +183,11 @@ export class PublicationController {
   static async getById(req: AuthRequest, res: Response): Promise<void> {
     try {
       await ensureTables();
-      const { id } = req.params;
+      const id = parseInt(String(req.params.id), 10);
+      if (isNaN(id)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
       let lat = req.query.lat ? parseFloat(req.query.lat as string) : (req.user?.latitude || -16.6799);
       let lon = req.query.lon ? parseFloat(req.query.lon as string) : (req.user?.longitude || -49.2550);
       if (isNaN(lat)) lat = -16.6799;
@@ -307,71 +336,78 @@ export class PublicationController {
 
       const querImpulsionar = impulsionar === true || impulsionar === 'true';
       const custoTokens = 15.00;
-      let novoSaldoUsuario: number | null = null;
+      const statusInicial = req.user.tipo === 'ADMIN' ? 'APROVADO' : 'PENDENTE';
+      const userId = req.user.id;
 
-      if (querImpulsionar) {
-        const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
-        const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
-        if (saldoAtual < custoTokens) {
-          res.status(400).json({
-            error: `Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para impulsionar sua publicação. Faça uma recarga!`,
-            saldoAtual,
-            custoTokens
-          });
-          return;
+      const { novaPub, novoSaldoUsuario } = await withTransaction(async (client) => {
+        let saldoAtualizado: number | null = null;
+
+        if (querImpulsionar) {
+          const debitRes = await client.query(`
+            UPDATE usuarios
+            SET saldo_cash = saldo_cash - $1, atualizado_em = NOW()
+            WHERE id = $2 AND COALESCE(saldo_cash, 0) >= $1
+            RETURNING saldo_cash;
+          `, [custoTokens, userId]);
+
+          if (debitRes.rowCount === 0) {
+            const userRes = await client.query('SELECT saldo_cash FROM usuarios WHERE id = $1', [userId]);
+            const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
+            const err: any = new Error(`Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para impulsionar sua publicação. Faça uma recarga!`);
+            err.status = 400;
+            err.saldoAtual = saldoAtual;
+            err.custoTokens = custoTokens;
+            throw err;
+          }
+
+          saldoAtualizado = parseFloat(debitRes.rows[0].saldo_cash);
+          await client.query(`
+            INSERT INTO transacoes_cash (id_usuario, tipo, valor, descricao)
+            VALUES ($1, 'DESTAQUE_POST', $2, $3)
+          `, [
+            userId,
+            -custoTokens,
+            `Impulsionamento de publicação no ato do cadastro (-${custoTokens.toFixed(2)} Tokens)`
+          ]);
         }
 
-        novoSaldoUsuario = saldoAtual - custoTokens;
-        await query('UPDATE usuarios SET saldo_cash = $1, atualizado_em = NOW() WHERE id = $2', [novoSaldoUsuario, req.user.id]);
-        await query(`
-          INSERT INTO transacoes_cash (id_usuario, tipo, valor, descricao)
-          VALUES ($1, 'DESTAQUE_POST', $2, $3)
+        const insertRes = await client.query(`
+          INSERT INTO publicacoes (
+            titulo, descricao, categoria_chave, endereco, bairro, cidade, estado,
+            latitude, longitude, data_inicio, data_fim, contato_telefone,
+            contato_whatsapp, contato_email, imagem_url, status, id_autor,
+            destaque, destaque_ate, urgencia, faixa_orcamento, preferencia_contato, limite_propostas, status_servico
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 'ABERTO')
+          RETURNING *;
         `, [
-          req.user.id,
-          -custoTokens,
-          `Impulsionamento de publicação no ato do cadastro (-${custoTokens.toFixed(2)} Tokens)`
+          titulo,
+          descricao,
+          categoria_chave,
+          endereco,
+          bairro || '',
+          cidade,
+          estado,
+          latNum,
+          lonNum,
+          new Date(data_inicio),
+          new Date(data_fim),
+          contato_telefone || null,
+          contato_whatsapp || null,
+          contato_email || null,
+          imagem_url || null,
+          statusInicial,
+          userId,
+          querImpulsionar,
+          querImpulsionar ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) : null,
+          urgencia,
+          faixa_orcamento,
+          preferencia_contato,
+          parseInt(String(limite_propostas), 10) || 3
         ]);
-      }
 
-      // Administrador publica já APROVADO; organização vai para fila PENDENTE de moderação
-      const statusInicial = req.user.tipo === 'ADMIN' ? 'APROVADO' : 'PENDENTE';
-
-      const insertRes = await query(`
-        INSERT INTO publicacoes (
-          titulo, descricao, categoria_chave, endereco, bairro, cidade, estado,
-          latitude, longitude, data_inicio, data_fim, contato_telefone,
-          contato_whatsapp, contato_email, imagem_url, status, id_autor,
-          destaque, destaque_ate, urgencia, faixa_orcamento, preferencia_contato, limite_propostas, status_servico
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 'ABERTO')
-        RETURNING *;
-      `, [
-        titulo,
-        descricao,
-        categoria_chave,
-        endereco,
-        bairro || '',
-        cidade,
-        estado,
-        parseFloat(latitude),
-        parseFloat(longitude),
-        new Date(data_inicio),
-        new Date(data_fim),
-        contato_telefone || null,
-        contato_whatsapp || null,
-        contato_email || null,
-        imagem_url || null,
-        statusInicial,
-        req.user.id,
-        querImpulsionar,
-        querImpulsionar ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) : null,
-        urgencia,
-        faixa_orcamento,
-        preferencia_contato,
-        parseInt(String(limite_propostas), 10) || 3
-      ]);
-
-      const novaPub = insertRes.rows[0];
+        return { novaPub: insertRes.rows[0], novoSaldoUsuario: saldoAtualizado };
+      });
 
       // Se for aprovado imediatamente, aciona disparo de notificações geoespaciais com filtro anti-spam
       let resultadoNotificacoes = null;
@@ -392,6 +428,14 @@ export class PublicationController {
         novoSaldo: novoSaldoUsuario
       });
     } catch (error: any) {
+      if (error.status === 400 && error.saldoAtual !== undefined) {
+        res.status(400).json({
+          error: error.message,
+          saldoAtual: error.saldoAtual,
+          custoTokens: error.custoTokens
+        });
+        return;
+      }
       console.error('Erro ao criar publicação:', error);
       res.status(500).json({ error: 'Erro interno ao cadastrar aviso/publicação.' });
     }
@@ -407,8 +451,11 @@ export class PublicationController {
         return;
       }
 
-      const idParam = String(req.params.id);
-      const idPub = parseInt(idParam, 10);
+      const idPub = parseInt(String(req.params.id), 10);
+      if (isNaN(idPub)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
 
       const checkFav = await query(
         'SELECT 1 FROM favoritos WHERE id_usuario = $1 AND id_publicacao = $2',
@@ -440,20 +487,26 @@ export class PublicationController {
 
       const lat = req.user.latitude || -16.6799;
       const lon = req.user.longitude || -49.2550;
+      const isAdmin = req.user.tipo === 'ADMIN';
 
       const result = await query(`
         SELECT 
           p.*,
           c.nome AS categoria_nome, c.cor_badge, c.icone AS categoria_icone,
-          u.nome AS autor_nome,
-          calcular_distancia_km(p.latitude, p.longitude, $2, $3) AS distancia_km
+          u.nome AS autor_nome, u.tipo AS autor_tipo,
+          u.verificado AS autor_verificado, u.servicos_concluidos AS autor_servicos_concluidos,
+          u.nota_media AS autor_nota_media, u.total_avaliacoes AS autor_total_avaliacoes,
+          (SELECT COUNT(*)::int FROM contatos_desbloqueados cd WHERE cd.id_publicacao = p.id) AS total_desbloqueios,
+          (SELECT COUNT(*)::int FROM propostas_orcamento po WHERE po.id_publicacao = p.id) AS total_propostas,
+          calcular_distancia_km(p.latitude, p.longitude, $2, $3) AS distancia_km,
+          ($4::boolean OR p.id_autor = $1 OR EXISTS (SELECT 1 FROM contatos_desbloqueados cd WHERE cd.id_usuario = $1 AND cd.id_publicacao = p.id)) AS contato_desbloqueado
         FROM favoritos f
         JOIN publicacoes p ON f.id_publicacao = p.id
         JOIN categorias c ON p.categoria_chave = c.chave
         JOIN usuarios u ON p.id_autor = u.id
         WHERE f.id_usuario = $1
         ORDER BY f.criado_em DESC;
-      `, [req.user.id, lat, lon]);
+      `, [req.user.id, lat, lon, isAdmin]);
 
       res.json({ favoritos: result.rows });
     } catch (error: any) {
@@ -472,7 +525,11 @@ export class PublicationController {
         return;
       }
 
-      const idParam = String(req.params.id);
+      const idPub = parseInt(String(req.params.id), 10);
+      if (isNaN(idPub)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
       const { motivo } = req.body;
 
       if (!motivo || motivo.trim().length < 5) {
@@ -482,7 +539,7 @@ export class PublicationController {
 
       await query(
         `INSERT INTO denuncias (id_publicacao, id_usuario, motivo) VALUES ($1, $2, $3)`,
-        [parseInt(idParam, 10), req.user.id, motivo.trim()]
+        [idPub, req.user.id, motivo.trim()]
       );
 
       res.status(201).json({
@@ -596,8 +653,8 @@ export class PublicationController {
         bairro !== undefined ? bairro : null,
         cidade || null,
         estado || null,
-        latitude !== undefined ? parseFloat(latitude) : null,
-        longitude !== undefined ? parseFloat(longitude) : null,
+        latitude !== undefined && latitude !== null && latitude !== '' && !isNaN(parseFloat(latitude)) ? parseFloat(latitude) : null,
+        longitude !== undefined && longitude !== null && longitude !== '' && !isNaN(parseFloat(longitude)) ? parseFloat(longitude) : null,
         data_inicio ? new Date(data_inicio) : null,
         data_fim ? new Date(data_fim) : null,
         contato_telefone !== undefined ? contato_telefone : null,
@@ -710,48 +767,63 @@ export class PublicationController {
       }
 
       const custoTokens = 15.00;
+      const userId = req.user.id;
 
-      // Debitar tokens de forma atômica apenas se houver saldo suficiente
-      const debitRes = await query(`
-        UPDATE usuarios
-        SET saldo_cash = saldo_cash - $1, atualizado_em = NOW()
-        WHERE id = $2 AND COALESCE(saldo_cash, 0) >= $1
-        RETURNING saldo_cash;
-      `, [custoTokens, req.user.id]);
+      const { pubAtualizada, novoSaldo } = await withTransaction(async (client) => {
+        const lockPubRes = await client.query('SELECT * FROM publicacoes WHERE id = $1 FOR UPDATE', [id]);
+        if (lockPubRes.rowCount === 0) {
+          const err: any = new Error('Publicação não encontrada.');
+          err.status = 404;
+          throw err;
+        }
+        const lockedPub = lockPubRes.rows[0];
+        const jaDestacadoLock = lockedPub.destaque === true && (!lockedPub.destaque_ate || new Date(lockedPub.destaque_ate) > new Date());
+        if (jaDestacadoLock) {
+          const err: any = new Error('Esta publicação já está em destaque no topo do feed com o selo dourado!');
+          err.status = 400;
+          throw err;
+        }
 
-      if (debitRes.rowCount === 0) {
-        const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
-        const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
-        res.status(400).json({
-          error: `Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para destacar esta publicação por 7 dias.`,
-          saldoAtual,
-          custoTokens
-        });
-        return;
-      }
+        const debitRes = await client.query(`
+          UPDATE usuarios
+          SET saldo_cash = saldo_cash - $1, atualizado_em = NOW()
+          WHERE id = $2 AND COALESCE(saldo_cash, 0) >= $1
+          RETURNING saldo_cash;
+        `, [custoTokens, userId]);
 
-      const novoSaldo = parseFloat(debitRes.rows[0].saldo_cash);
+        if (debitRes.rowCount === 0) {
+          const userRes = await client.query('SELECT saldo_cash FROM usuarios WHERE id = $1', [userId]);
+          const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
+          const err: any = new Error(`Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para destacar esta publicação por 7 dias.`);
+          err.status = 400;
+          err.saldoAtual = saldoAtual;
+          err.custoTokens = custoTokens;
+          throw err;
+        }
 
-      // Registrar transação
-      await query(`
-        INSERT INTO transacoes_cash (id_usuario, tipo, valor, descricao)
-        VALUES ($1, 'DESTAQUE_POST', $2, $3)
-      `, [
-        req.user.id,
-        -custoTokens,
-        `Destaque da publicação #${pub.id} ("${pub.titulo.substring(0, 30)}...") no topo do feed por 7 dias`
-      ]);
+        const saldoRestante = parseFloat(debitRes.rows[0].saldo_cash);
 
-      // Atualizar publicação para destaque
-      const pubUpdate = await query(`
-        UPDATE publicacoes
-        SET 
-          destaque = TRUE,
-          destaque_ate = NOW() + INTERVAL '7 days',
-          atualizado_em = NOW()
-        WHERE id = $1
-        RETURNING *;
-      `, [id]);
+        await client.query(`
+          INSERT INTO transacoes_cash (id_usuario, tipo, valor, descricao)
+          VALUES ($1, 'DESTAQUE_POST', $2, $3)
+        `, [
+          userId,
+          -custoTokens,
+          `Destaque da publicação #${pub.id} ("${pub.titulo.substring(0, 30)}...") no topo do feed por 7 dias`
+        ]);
+
+        const pubUpdate = await client.query(`
+          UPDATE publicacoes
+          SET 
+            destaque = TRUE,
+            destaque_ate = NOW() + INTERVAL '7 days',
+            atualizado_em = NOW()
+          WHERE id = $1
+          RETURNING *;
+        `, [id]);
+
+        return { pubAtualizada: pubUpdate.rows[0], novoSaldo: saldoRestante };
+      });
 
       // Notificar todos os clientes conectados via WebSocket para atualizar o feed
       SocketService.transmitirGlobal('atualizar_feed', {
@@ -762,11 +834,18 @@ export class PublicationController {
 
       res.json({
         message: `🎉 Publicação destacada com sucesso! Foram descontados ${custoTokens.toFixed(2)} Tokens do seu saldo. Novo saldo: ${novoSaldo.toFixed(2)} Tokens.`,
-        publicacao: pubUpdate.rows[0],
+        publicacao: pubAtualizada,
         custoTokens,
         novoSaldo
       });
     } catch (error: any) {
+      if (error.status) {
+        res.status(error.status).json({
+          error: error.message,
+          ...(error.saldoAtual !== undefined ? { saldoAtual: error.saldoAtual, custoTokens: error.custoTokens } : {})
+        });
+        return;
+      }
       console.error('Erro ao destacar publicação:', error);
       res.status(500).json({ error: 'Erro interno ao impulsionar publicação com tokens.' });
     }
@@ -829,60 +908,75 @@ export class PublicationController {
         return;
       }
 
-      // Regra dos 3 Prestadores do PontoCom: Limite máximo de contatos concorrentes para pedidos de moradores
-      if (pub.categoria_chave === 'SOLICITACAO') {
-        const countRes = await query(
-          'SELECT COUNT(*)::int AS total FROM contatos_desbloqueados WHERE id_publicacao = $1',
-          [pubId]
-        );
-        const totalUnlocks = countRes.rows[0]?.total || 0;
-        const maxVagas = pub.limite_propostas || 3;
-        if (totalUnlocks >= maxVagas) {
-          res.status(400).json({
-            error: `Limite de ${maxVagas} prestadores concorrentes atingido para este pedido de morador (Regra dos 3 Prestadores do PontoCom). As vagas para envio de orçamento foram esgotadas.`,
-            limiteAtingido: true,
-            totalUnlocks,
-            maxVagas
-          });
-          return;
-        }
-      }
-
       const custoTokens = 5.00;
+      const userId = req.user.id;
 
-      // Buscar saldo atualizado do usuário
-      const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
-      const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
+      const novoSaldo = await withTransaction(async (client) => {
+        // Lock na publicação para garantir consistência da regra dos 3 prestadores
+        await client.query('SELECT id FROM publicacoes WHERE id = $1 FOR UPDATE', [pubId]);
 
-      if (saldoAtual < custoTokens) {
-        res.status(400).json({
-          error: `Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para liberar o contato e chat direto. Faça uma recarga rápida!`,
-          saldoAtual,
-          custoTokens
-        });
-        return;
-      }
+        const alreadyUnlocked = await client.query(
+          'SELECT 1 FROM contatos_desbloqueados WHERE id_usuario = $1 AND id_publicacao = $2',
+          [userId, pubId]
+        );
+        if (alreadyUnlocked.rowCount && alreadyUnlocked.rowCount > 0) {
+          const uRes = await client.query('SELECT saldo_cash FROM usuarios WHERE id = $1', [userId]);
+          return parseFloat(uRes.rows[0]?.saldo_cash || '0');
+        }
 
-      // Debitar 5 tokens
-      const novoSaldo = saldoAtual - custoTokens;
-      await query('UPDATE usuarios SET saldo_cash = $1, atualizado_em = NOW() WHERE id = $2', [novoSaldo, req.user.id]);
+        if (pub.categoria_chave === 'SOLICITACAO') {
+          const countRes = await client.query(
+            'SELECT COUNT(*)::int AS total FROM contatos_desbloqueados WHERE id_publicacao = $1',
+            [pubId]
+          );
+          const totalUnlocks = countRes.rows[0]?.total || 0;
+          const maxVagas = pub.limite_propostas || 3;
+          if (totalUnlocks >= maxVagas) {
+            const err: any = new Error(`Limite de ${maxVagas} prestadores concorrentes atingido para este pedido de morador (Regra dos 3 Prestadores do PontoCom). As vagas para envio de orçamento foram esgotadas.`);
+            err.status = 400;
+            err.limiteAtingido = true;
+            err.totalUnlocks = totalUnlocks;
+            err.maxVagas = maxVagas;
+            throw err;
+          }
+        }
 
-      // Registrar transação
-      await query(`
-        INSERT INTO transacoes_cash (id_usuario, tipo, valor, descricao)
-        VALUES ($1, 'DESBLOQUEIO_CONTATO', $2, $3)
-      `, [
-        req.user.id,
-        -custoTokens,
-        `Desbloqueio de contato/chat da publicação #${pub.id} ("${pub.titulo.substring(0, 30)}...") (-5.00 Tokens)`
-      ]);
+        const debitRes = await client.query(`
+          UPDATE usuarios
+          SET saldo_cash = saldo_cash - $1, atualizado_em = NOW()
+          WHERE id = $2 AND COALESCE(saldo_cash, 0) >= $1
+          RETURNING saldo_cash;
+        `, [custoTokens, userId]);
 
-      // Inserir registro de desbloqueio
-      await query(`
-        INSERT INTO contatos_desbloqueados (id_usuario, id_publicacao)
-        VALUES ($1, $2)
-        ON CONFLICT (id_usuario, id_publicacao) DO NOTHING;
-      `, [req.user.id, pubId]);
+        if (debitRes.rowCount === 0) {
+          const userRes = await client.query('SELECT saldo_cash FROM usuarios WHERE id = $1', [userId]);
+          const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
+          const err: any = new Error(`Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para liberar o contato e chat direto. Faça uma recarga rápida!`);
+          err.status = 400;
+          err.saldoAtual = saldoAtual;
+          err.custoTokens = custoTokens;
+          throw err;
+        }
+
+        const saldoRestante = parseFloat(debitRes.rows[0].saldo_cash);
+
+        await client.query(`
+          INSERT INTO transacoes_cash (id_usuario, tipo, valor, descricao)
+          VALUES ($1, 'DESBLOQUEIO_CONTATO', $2, $3)
+        `, [
+          userId,
+          -custoTokens,
+          `Desbloqueio de contato/chat da publicação #${pub.id} ("${pub.titulo.substring(0, 30)}...") (-5.00 Tokens)`
+        ]);
+
+        await client.query(`
+          INSERT INTO contatos_desbloqueados (id_usuario, id_publicacao)
+          VALUES ($1, $2)
+          ON CONFLICT (id_usuario, id_publicacao) DO NOTHING;
+        `, [userId, pubId]);
+
+        return saldoRestante;
+      });
 
       res.json({
         message: '🎉 Contato e chat liberados com sucesso (-5 Tokens)!',
@@ -892,6 +986,14 @@ export class PublicationController {
         novoSaldo
       });
     } catch (error: any) {
+      if (error.status) {
+        res.status(error.status).json({
+          error: error.message,
+          ...(error.limiteAtingido ? { limiteAtingido: true, totalUnlocks: error.totalUnlocks, maxVagas: error.maxVagas } : {}),
+          ...(error.saldoAtual !== undefined ? { saldoAtual: error.saldoAtual, custoTokens: error.custoTokens } : {})
+        });
+        return;
+      }
       console.error('Erro ao desbloquear contato:', error);
       res.status(500).json({ error: 'Erro interno ao desbloquear contato com tokens.' });
     }
@@ -909,6 +1011,10 @@ export class PublicationController {
       }
 
       const pubId = parseInt(String(req.params.id), 10);
+      if (isNaN(pubId)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
       const { valor, prazo_estimado, descricao } = req.body;
 
       if (!valor || !prazo_estimado || !descricao) {
@@ -929,6 +1035,10 @@ export class PublicationController {
       }
 
       const pub = pubRes.rows[0];
+      if (pub.status_servico === 'CONCLUIDO') {
+        res.status(400).json({ error: 'Este pedido já foi concluído e não aceita novas propostas.' });
+        return;
+      }
 
       // O prestador precisa ter desbloqueado o contato previamente (ou ser admin/autor)
       const isAuthor = pub.id_autor === req.user.id;
@@ -1003,6 +1113,10 @@ export class PublicationController {
       }
 
       const pubId = parseInt(String(req.params.id), 10);
+      if (isNaN(pubId)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
       const pubRes = await query('SELECT * FROM publicacoes WHERE id = $1', [pubId]);
       if (pubRes.rowCount === 0) {
         res.status(404).json({ error: 'Publicação não encontrada.' });
@@ -1055,7 +1169,15 @@ export class PublicationController {
       }
 
       const pubId = parseInt(String(req.params.id), 10);
+      if (isNaN(pubId)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
       const propostaId = parseInt(String(req.params.propostaId), 10);
+      if (isNaN(propostaId)) {
+        res.status(400).json({ error: 'ID de proposta inválido.' });
+        return;
+      }
 
       const pubRes = await query('SELECT * FROM publicacoes WHERE id = $1', [pubId]);
       if (pubRes.rowCount === 0) {
@@ -1116,10 +1238,15 @@ export class PublicationController {
       }
 
       const pubId = parseInt(String(req.params.id), 10);
+      if (isNaN(pubId)) {
+        res.status(400).json({ error: 'ID de publicação inválido.' });
+        return;
+      }
       const { id_prestador, nota, comentario } = req.body;
+      const prestadorId = parseInt(String(id_prestador), 10);
 
-      if (!id_prestador || nota === undefined) {
-        res.status(400).json({ error: 'Informe o ID do prestador e a nota de avaliação (1 a 5).' });
+      if (isNaN(prestadorId) || nota === undefined) {
+        res.status(400).json({ error: 'Informe um ID válido do prestador e a nota de avaliação (1 a 5).' });
         return;
       }
 
@@ -1144,15 +1271,23 @@ export class PublicationController {
         return;
       }
 
+      const existingAval = await query(
+        'SELECT 1 FROM avaliacoes_prestador WHERE id_publicacao = $1 AND id_avaliador = $2',
+        [pubId, req.user.id]
+      );
+      if (existingAval.rowCount && existingAval.rowCount > 0) {
+        res.status(400).json({ error: 'Você já enviou uma avaliação para esta solicitação.' });
+        return;
+      }
+
       // Inserir avaliação
       const avalRes = await query(`
         INSERT INTO avaliacoes_prestador (id_publicacao, id_avaliador, id_prestador, nota, comentario)
         VALUES ($1, $2, $3, $4, $5)
         RETURNING *;
-      `, [pubId, req.user.id, parseInt(String(id_prestador), 10), numNota, comentario || '']);
+      `, [pubId, req.user.id, prestadorId, numNota, comentario || '']);
 
       // Recalcular reputação do prestador
-      const prestadorId = parseInt(String(id_prestador), 10);
       const statsRes = await query(`
         SELECT 
           COUNT(*)::int AS total,

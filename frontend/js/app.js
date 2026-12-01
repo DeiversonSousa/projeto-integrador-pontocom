@@ -48,6 +48,15 @@ function escapeAttr(str) {
     .replace(/>/g, '&gt;');
 }
 
+function sanitizeImageUrl(url, fallback = '') {
+  if (!url) return fallback;
+  const trimmed = String(url).trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/["'()<>\\]/g, '');
+  }
+  return fallback;
+}
+
 // ==========================================================================
 // Modo Escuro (Dark Mode)
 // ==========================================================================
@@ -288,6 +297,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       closeAuthModal();
       closeEditModal();
       closeWalletModal();
+      closePropostaModal();
+      closeAvaliacaoModal();
     }
   });
 });
@@ -362,10 +373,10 @@ function updateUserUI() {
   const cashValEl = document.getElementById('headerCashVal');
 
   if (state.user) {
-    const primeiroNome = state.user.nome.split(' ')[0];
+    const primeiroNome = (state.user.nome || 'Usuário').split(' ')[0];
     userPill.innerHTML = `
-      <span onclick="openAuthModal()" style="cursor:pointer;" title="Clique para trocar de conta">👤 <strong>${primeiroNome}</strong></span>
-      <span class="badge">${state.user.tipo}</span>
+      <span onclick="openAuthModal()" style="cursor:pointer;" title="Clique para trocar de conta">👤 <strong>${escapeHtml(primeiroNome)}</strong></span>
+      <span class="badge">${escapeHtml(state.user.tipo)}</span>
       <button onclick="logout()" class="user-pill-btn-logout" title="Sair do perfil">✕</button>
     `;
 
@@ -600,7 +611,7 @@ async function loadFeed(showSkeleton = true) {
 // Renderização do Card de Publicação
 function renderPublicationCard(pub) {
   const badgeColor = pub.cor_badge || '#2563eb';
-  const imgUrl = pub.imagem_url || 'https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=800&q=80';
+  const imgUrl = sanitizeImageUrl(pub.imagem_url, 'https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=800&q=80');
   
   const hoje = new Date();
   const dtFim = new Date(pub.data_fim);
@@ -631,8 +642,8 @@ function renderPublicationCard(pub) {
             🙋 Pedido de Morador
           </span>
         ` : ''}
-        <span class="badge-category" style="background-color: ${badgeColor};">
-          ${pub.categoria_icone || '📢'} ${pub.categoria_nome}
+        <span class="badge-category" style="background-color: ${escapeAttr(badgeColor)};">
+          ${escapeHtml(pub.categoria_icone || '📢')} ${escapeHtml(pub.categoria_nome)}
         </span>
         <span class="badge-distance">
           📍 ${parseFloat(pub.distancia_km).toFixed(1)} km
@@ -797,7 +808,7 @@ async function initOrUpdateMap() {
     .bindPopup(`
       <div style="font-family: inherit; font-size:12px; line-height:1.4;">
         <strong style="color:#004fb0; font-size:13px;">📍 Sua Localização de Referência</strong><br>
-        ${state.user ? state.user.nome : 'Morador'}<br>
+        ${escapeHtml(state.user ? state.user.nome : 'Morador')}<br>
         Raio Ativo: <strong>${state.radiusKm.toFixed(1)} km</strong>
       </div>
     `);
@@ -815,11 +826,16 @@ async function initOrUpdateMap() {
       lat: state.coords.lat,
       lon: state.coords.lng,
       raio: state.radiusKm,
-      categoria: state.category
+      categoria: state.category,
+      busca: state.searchQuery
     });
 
-    const res = await fetch(`${state.apiBase}/publicacoes/feed?${params.toString()}`);
+    const headers = {};
+    if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+
+    const res = await fetch(`${state.apiBase}/publicacoes/feed?${params.toString()}`, { headers });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao carregar mapa.');
     const pubs = data.publicacoes || [];
 
     pubs.forEach(pub => {
@@ -827,8 +843,8 @@ async function initOrUpdateMap() {
       const pinIcon = L.divIcon({
         className: 'custom-pin-icon',
         html: `
-          <div style="background:${pinColor}; color:white; border:2.5px solid white; border-radius:50%; width:30px; height:30px; display:flex; align-items:center; justify-content:center; box-shadow:0 3px 8px rgba(0,0,0,0.3); font-size:12px; font-weight:bold;">
-            ${pub.categoria_icone || '📍'}
+          <div style="background:${escapeAttr(pinColor)}; color:white; border:2.5px solid white; border-radius:50%; width:30px; height:30px; display:flex; align-items:center; justify-content:center; box-shadow:0 3px 8px rgba(0,0,0,0.3); font-size:12px; font-weight:bold;">
+            ${escapeHtml(pub.categoria_icone || '📍')}
           </div>
         `,
         iconSize: [30, 30],
@@ -838,15 +854,15 @@ async function initOrUpdateMap() {
       const marker = L.marker([pub.latitude, pub.longitude], { icon: pinIcon }).addTo(state.map);
       marker.bindPopup(`
         <div style="font-family: inherit; max-width: 220px;">
-          <span style="background:${pub.cor_badge}; color:white; padding:2px 6px; border-radius:4px; font-size:9px; font-weight:bold; text-transform:uppercase;">
-            ${pub.categoria_nome}
+          <span style="background:${escapeAttr(pinColor)}; color:white; padding:2px 6px; border-radius:4px; font-size:9px; font-weight:bold; text-transform:uppercase;">
+            ${escapeHtml(pub.categoria_nome)}
           </span>
-          <h4 style="margin:6px 0 3px; font-size:12px; color:#0f172a; line-height:1.25;">${pub.titulo}</h4>
-          <p style="font-size:10px; color:#64748b; margin-bottom:5px;">${pub.endereco}</p>
+          <h4 style="margin:6px 0 3px; font-size:12px; color:#0f172a; line-height:1.25;">${escapeHtml(pub.titulo)}</h4>
+          <p style="font-size:10px; color:#64748b; margin-bottom:5px;">${escapeHtml(pub.endereco)}</p>
           <div style="font-size:10px; font-weight:700; color:#004fb0; margin-bottom:6px;">
             📍 a ${parseFloat(pub.distancia_km).toFixed(1)} km de você
           </div>
-          <button onclick="openDetailsModal(${pub.id})" style="width:100%; padding:5px; background:#004fb0; color:white; border:none; border-radius:5px; cursor:pointer; font-size:10px; font-weight:700;">
+          <button onclick="openDetailsModal(${Number(pub.id)})" style="width:100%; padding:5px; background:#004fb0; color:white; border:none; border-radius:5px; cursor:pointer; font-size:10px; font-weight:700;">
             Ver Detalhes do Aviso
           </button>
         </div>
@@ -927,8 +943,8 @@ async function openDetailsModal(pubId) {
           ${isSolicitacao ? `
             <span class="badge-solicitacao" style="position:static; display:inline-flex;">🙋 PEDIDO DE MORADOR</span>
           ` : ''}
-          <span class="badge-category" style="position:static; background:${pub.cor_badge || '#2563eb'}; display:inline-flex;">
-            ${pub.categoria_icone || '📢'} ${pub.categoria_nome}
+          <span class="badge-category" style="position:static; background:${escapeAttr(pub.cor_badge || '#2563eb')}; display:inline-flex;">
+            ${escapeHtml(pub.categoria_icone || '📢')} ${escapeHtml(pub.categoria_nome)}
           </span>
         </div>
 
@@ -938,9 +954,9 @@ async function openDetailsModal(pubId) {
         </div>
       </div>
 
-      ${pub.imagem_url ? `
+      ${sanitizeImageUrl(pub.imagem_url) ? `
         <div style="border-radius:8px; overflow:hidden; max-height:220px; margin-bottom:14px; border:1px solid var(--border);">
-          <img src="${pub.imagem_url}" style="width:100%; height:100%; object-fit:cover; display:block;">
+          <img src="${sanitizeImageUrl(pub.imagem_url)}" style="width:100%; height:100%; object-fit:cover; display:block;">
         </div>
       ` : ''}
 
@@ -1389,6 +1405,7 @@ async function toggleFavorite(pubId, btn) {
       headers: { 'Authorization': `Bearer ${state.token}` }
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao atualizar favoritos.');
     if (data.favoritado) {
       btn.classList.add('active');
       showToast('Aviso adicionado aos seus favoritos!', 'success');
@@ -1397,8 +1414,8 @@ async function toggleFavorite(pubId, btn) {
       showToast('Aviso removido dos seus favoritos.', 'info');
       if (state.activeView === 'favoritos') loadFavorites();
     }
-  } catch {
-    showToast('Erro ao atualizar favoritos.', 'error');
+  } catch (err) {
+    showToast(err.message || 'Erro ao atualizar favoritos.', 'error');
   }
 }
 
@@ -1425,6 +1442,7 @@ async function loadFavorites() {
       headers: { 'Authorization': `Bearer ${state.token}` }
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao buscar favoritos.');
     const favs = data.favoritos || [];
 
     if (favs.length === 0) {
@@ -1448,6 +1466,12 @@ async function loadFavorites() {
 // Denúncia de Publicação (Moderação Comunitária)
 // ==========================================================================
 async function reportPublication(pubId) {
+  if (!state.token) {
+    showToast('Conecte-se para denunciar uma publicação.', 'info');
+    openAuthModal();
+    return;
+  }
+
   const motivo = await showCustomDialog({
     title: 'Denunciar Publicação',
     message: 'Descreva a irregularidade encontrada nesta publicação para análise da moderação:',
@@ -1472,10 +1496,11 @@ async function reportPublication(pubId) {
       body: JSON.stringify({ motivo })
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao registrar denúncia.');
     showToast(data.message || 'Denúncia registrada para análise da moderação!', 'success');
     closeDetailsModal();
-  } catch {
-    showToast('Erro ao registrar denúncia.', 'error');
+  } catch (err) {
+    showToast(err.message || 'Erro ao registrar denúncia.', 'error');
   }
 }
 
@@ -1770,9 +1795,10 @@ async function saveProfilePreferences() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
 
-    state.user = data.usuario;
+    state.user = { ...(state.user || {}), ...data.usuario };
     localStorage.setItem('user', JSON.stringify(state.user));
     setRadiusPreset(raio_alcance_km);
+    updateCashUI();
 
     showToast('Preferências salvas com sucesso!', 'success');
   } catch (err) {
@@ -1838,6 +1864,7 @@ async function loadModerationPendentes() {
       headers: { 'Authorization': `Bearer ${state.token}` }
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao carregar pendentes.');
     const pendentes = data.pendentes || [];
 
     const badgePend = document.getElementById('badgeModPendentes');
@@ -1902,12 +1929,12 @@ async function loadModerationPendentes() {
         ${pendentes.map(p => `
           <div class="mod-item-card">
             <div class="mod-item-header">
-              <span class="mod-item-title">${p.titulo}</span>
+              <span class="mod-item-title">${escapeHtml(p.titulo)}</span>
               <span style="background:#fef3c7; color:#92400e; padding:2px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">PENDENTE</span>
             </div>
             <div class="mod-item-meta">
-              <strong>Categoria:</strong> ${p.categoria_nome}<br>
-              <strong>Autor:</strong> ${p.autor_nome} (${p.autor_email})<br>
+              <strong>Categoria:</strong> ${escapeHtml(p.categoria_nome)}<br>
+              <strong>Autor:</strong> ${escapeHtml(p.autor_nome)} (${escapeHtml(p.autor_email)})<br>
               <strong>Data:</strong> ${new Date(p.criado_em).toLocaleDateString('pt-BR')}
             </div>
             <div class="mod-item-actions">
@@ -1932,6 +1959,7 @@ async function loadModerationDenuncias() {
       headers: { 'Authorization': `Bearer ${state.token}` }
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao carregar denúncias.');
     const denuncias = data.denuncias || [];
 
     const badgeDen = document.getElementById('badgeModDenuncias');
@@ -1964,15 +1992,15 @@ async function loadModerationDenuncias() {
             ${denuncias.map(d => `
               <tr>
                 <td>
-                  <strong>${d.publicacao_titulo}</strong><br>
-                  <span style="font-size:0.75rem; color:#64748b;">Autor: ${d.autor_nome}</span>
+                  <strong>${escapeHtml(d.publicacao_titulo)}</strong><br>
+                  <span style="font-size:0.75rem; color:#64748b;">Autor: ${escapeHtml(d.autor_nome)}</span>
                 </td>
                 <td>
-                  ${d.denunciante_nome}<br>
-                  <span style="font-size:0.75rem; color:#64748b;">${d.denunciante_email}</span>
+                  ${escapeHtml(d.denunciante_nome)}<br>
+                  <span style="font-size:0.75rem; color:#64748b;">${escapeHtml(d.denunciante_email)}</span>
                 </td>
                 <td>
-                  <em style="color:#b91c1c;">"${d.motivo}"</em>
+                  <em style="color:#b91c1c;">"${escapeHtml(d.motivo)}"</em>
                 </td>
                 <td>${new Date(d.data_denuncia).toLocaleDateString('pt-BR')}</td>
                 <td>
@@ -1990,12 +2018,12 @@ async function loadModerationDenuncias() {
         ${denuncias.map(d => `
           <div class="mod-item-card" style="border-left: 4px solid #ef4444;">
             <div class="mod-item-header">
-              <span class="mod-item-title">${d.publicacao_titulo}</span>
+              <span class="mod-item-title">${escapeHtml(d.publicacao_titulo)}</span>
               <span style="background:#fee2e2; color:#b91c1c; padding:2px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">DENÚNCIA</span>
             </div>
             <div class="mod-item-meta">
-              <strong>Motivo:</strong> <span style="color:#b91c1c;">"${d.motivo}"</span><br>
-              <strong>Denunciante:</strong> ${d.denunciante_nome}<br>
+              <strong>Motivo:</strong> <span style="color:#b91c1c;">"${escapeHtml(d.motivo)}"</span><br>
+              <strong>Denunciante:</strong> ${escapeHtml(d.denunciante_nome)}<br>
               <strong>Data:</strong> ${new Date(d.data_denuncia).toLocaleDateString('pt-BR')}
             </div>
             <div class="mod-item-actions">
@@ -2029,10 +2057,11 @@ async function suspendReportedPublication(pubId) {
       headers: { 'Authorization': `Bearer ${state.token}` }
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao suspender publicação.');
     showToast(data.message || 'Publicação suspensa com sucesso.', 'info');
     loadModerationData();
-  } catch {
-    showToast('Erro ao suspender publicação.', 'error');
+  } catch (err) {
+    showToast(err.message || 'Erro ao suspender publicação.', 'error');
   }
 }
 
@@ -2043,10 +2072,11 @@ async function approvePublication(id) {
       headers: { 'Authorization': `Bearer ${state.token}` }
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao aprovar publicação.');
     showToast(data.message, 'success');
     loadModerationData();
-  } catch {
-    showToast('Erro ao aprovar publicação.', 'error');
+  } catch (err) {
+    showToast(err.message || 'Erro ao aprovar publicação.', 'error');
   }
 }
 
@@ -2075,10 +2105,11 @@ async function rejectPublication(id) {
       body: JSON.stringify({ motivo_reprovacao: motivo })
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao reprovar publicação.');
     showToast(data.message || 'Publicação reprovada.', 'info');
     loadModerationData();
-  } catch {
-    showToast('Erro ao reprovar publicação.', 'error');
+  } catch (err) {
+    showToast(err.message || 'Erro ao reprovar publicação.', 'error');
   }
 }
 
@@ -2113,18 +2144,33 @@ async function loginAs(email, senha) {
       b.classList.toggle('active', b.dataset.email === email);
     });
 
+    state.activeConversationId = null;
+    state.activeConversationData = null;
+    state.pendingDestacarPubId = null;
+    closeActiveChatOnMobile();
+
     updateUserUI();
     updateCashUI();
     loadConversations();
     showToast(`Conectado: ${state.user.nome.split(' ')[0]} (${state.user.tipo})`, 'success');
 
     if (state.socket && state.user) {
-      socket.emit('registrar_usuario', { usuarioId: state.user.id, nome: state.user.nome });
+      state.socket.emit('registrar_usuario', { usuarioId: state.user.id, nome: state.user.nome });
     }
 
     if (state.activeView === 'feed') loadFeed();
     if (state.activeView === 'mapa') initOrUpdateMap();
-    if (state.activeView === 'moderacao') loadModerationData();
+    if (state.activeView === 'favoritos') loadFavorites();
+    if (state.activeView === 'perfil') loadProfileData();
+    if (state.activeView === 'novapub') initNovaPubView();
+    if (state.activeView === 'tokens') loadTokensPage();
+    if (state.activeView === 'moderacao') {
+      if (state.user.tipo === 'ADMIN') {
+        loadModerationData();
+      } else {
+        switchView('feed');
+      }
+    }
   } catch (err) {
     showToast(`Erro de login: ${err.message}`, 'error');
   }
@@ -2133,6 +2179,9 @@ async function loginAs(email, senha) {
 function logout() {
   state.token = null;
   state.user = null;
+  state.activeConversationId = null;
+  state.activeConversationData = null;
+  state.pendingDestacarPubId = null;
   localStorage.removeItem('token');
   localStorage.removeItem('user');
   updateUserUI();
@@ -2151,7 +2200,7 @@ function showToast(message, type = 'info') {
   toast.className = `toast ${type}`;
   toast.innerHTML = `
     <span>${type === 'success' ? '✓' : type === 'error' ? '✕' : 'ℹ'}</span>
-    <span>${message}</span>
+    <span>${escapeHtml(message)}</span>
   `;
   container.appendChild(toast);
 
