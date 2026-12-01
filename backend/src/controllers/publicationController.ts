@@ -711,22 +711,26 @@ export class PublicationController {
 
       const custoTokens = 15.00;
 
-      // Buscar saldo do usuário
-      const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
-      const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
+      // Debitar tokens de forma atômica apenas se houver saldo suficiente
+      const debitRes = await query(`
+        UPDATE usuarios
+        SET saldo_cash = saldo_cash - $1, atualizado_em = NOW()
+        WHERE id = $2 AND COALESCE(saldo_cash, 0) >= $1
+        RETURNING saldo_cash;
+      `, [custoTokens, req.user.id]);
 
-      if (saldoAtual < custoTokens) {
+      if (debitRes.rowCount === 0) {
+        const userRes = await query('SELECT saldo_cash FROM usuarios WHERE id = $1', [req.user.id]);
+        const saldoAtual = parseFloat(userRes.rows[0]?.saldo_cash || '0');
         res.status(400).json({
-          error: `Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para destacar esta publicação por 7 dias. Faça uma recarga!`,
+          error: `Saldo insuficiente de Tokens. Você possui ${saldoAtual.toFixed(2)} Tokens e são necessários ${custoTokens.toFixed(2)} Tokens para destacar esta publicação por 7 dias.`,
           saldoAtual,
           custoTokens
         });
         return;
       }
 
-      // Debitar tokens
-      const novoSaldo = saldoAtual - custoTokens;
-      await query('UPDATE usuarios SET saldo_cash = $1, atualizado_em = NOW() WHERE id = $2', [novoSaldo, req.user.id]);
+      const novoSaldo = parseFloat(debitRes.rows[0].saldo_cash);
 
       // Registrar transação
       await query(`
@@ -757,8 +761,9 @@ export class PublicationController {
       });
 
       res.json({
-        message: '🎉 Publicação impulsionada com sucesso! Ela agora aparecerá com o selo dourado de DESTAQUE no topo do feed da sua região pelos próximos 7 dias.',
+        message: `🎉 Publicação destacada com sucesso! Foram descontados ${custoTokens.toFixed(2)} Tokens do seu saldo. Novo saldo: ${novoSaldo.toFixed(2)} Tokens.`,
         publicacao: pubUpdate.rows[0],
+        custoTokens,
         novoSaldo
       });
     } catch (error: any) {

@@ -24,7 +24,8 @@ const state = {
   activeConversationId: null,
   activeConversationData: null,
   socket: null,
-  isGpsActive: false
+  isGpsActive: false,
+  pendingDestacarPubId: null
 };
 
 // ==========================================================================
@@ -259,7 +260,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   initWebSocket();
-  loadFeed();
+
+  if (window.location.hash === '#comprar-tokens' || window.location.pathname === '/comprar-tokens') {
+    switchView('tokens');
+  } else {
+    loadFeed();
+  }
+
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash === '#comprar-tokens' && state.activeView !== 'tokens') {
+      switchView('tokens');
+    } else if (window.location.hash !== '#comprar-tokens' && state.activeView === 'tokens') {
+      switchView('feed');
+    }
+  });
 
   window.addEventListener('resize', () => {
     if (state.map && state.activeView === 'mapa') {
@@ -310,6 +324,14 @@ function switchView(viewName) {
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
 
+  if (viewName === 'tokens') {
+    if (window.location.hash !== '#comprar-tokens') {
+      window.location.hash = '#comprar-tokens';
+    }
+  } else if (window.location.hash === '#comprar-tokens') {
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+
   if (viewName === 'feed') {
     loadFeed();
   } else if (viewName === 'mapa') {
@@ -324,6 +346,8 @@ function switchView(viewName) {
     loadModerationData();
   } else if (viewName === 'novapub') {
     initNovaPubView();
+  } else if (viewName === 'tokens') {
+    loadTokensPage();
   }
 }
 
@@ -1249,11 +1273,13 @@ function showCustomDialog({ title, message, isPrompt = false, inputPlaceholder =
 
     btnConfirm.onclick = () => {
       const result = isPrompt ? inputEl.value : true;
+      dialogResolve = null;
       closeDialogModal();
       resolve(result);
     };
 
     btnCancel.onclick = () => {
+      dialogResolve = null;
       closeDialogModal();
       resolve(null);
     };
@@ -1496,7 +1522,7 @@ function toggleBoostSelection(isBoost) {
     if (saldo < 15) {
       if (warningBox) warningBox.classList.add('insufficient');
       if (balanceNotice) {
-        balanceNotice.innerHTML = `⚠️ Saldo insuficiente para impulsionar. <a href="javascript:void(0)" onclick="openWalletModal()" style="color:#2563eb; font-weight:700; text-decoration:underline;">Recarregar Tokens</a>`;
+        balanceNotice.innerHTML = `⚠️ Saldo insuficiente para impulsionar. <a href="javascript:void(0)" onclick="openTokenPurchasePage()" style="color:#2563eb; font-weight:700; text-decoration:underline;">Comprar Tokens</a>`;
       }
     } else {
       if (warningBox) warningBox.classList.remove('insufficient');
@@ -1605,13 +1631,15 @@ async function submitNewPublication(e) {
   if (isBoost) {
     const saldo = parseFloat(state.user?.saldo_cash || '0');
     if (saldo < 15) {
+      const msgErro = `Saldo insuficiente de Tokens. Você possui ${saldo.toFixed(2)} Tokens e são necessários 15.00 Tokens para impulsionar esta publicação no topo do feed.`;
+      showToast(msgErro, 'error');
       const recarregar = await showCustomDialog({
-        title: 'Saldo Insuficiente de Tokens',
-        message: `Você possui ${saldo.toFixed(2)} Tokens e são necessários 15.00 Tokens para impulsionar esta publicação no topo do feed. Deseja recarregar agora?`,
-        confirmText: 'Recarregar Tokens',
+        title: '❌ Erro: Saldo Insuficiente de Tokens',
+        message: `${msgErro}\n\nDeseja ir para a página de compra de tokens?`,
+        confirmText: '🪙 Comprar Tokens',
         cancelText: 'Cancelar'
       });
-      if (recarregar) openWalletModal();
+      if (recarregar) openTokenPurchasePage();
       return;
     }
   }
@@ -2159,6 +2187,68 @@ async function updateCashUI() {
   }
 }
 
+function syncSaldoUI(novoSaldo) {
+  const saldoNum = parseFloat(novoSaldo || 0);
+  if (state.user) {
+    state.user.saldo_cash = saldoNum;
+    localStorage.setItem('user', JSON.stringify(state.user));
+  }
+  const formatted = saldoNum.toFixed(2);
+  ['headerCashVal', 'walletModalBalance', 'tokensPageBalance', 'newPubTokenBalance'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerText = formatted;
+  });
+}
+
+function renderWalletHistoryList(historyList, transacoes) {
+  if (!historyList) return;
+  if (!transacoes || transacoes.length === 0) {
+    historyList.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:0.8rem;">Nenhuma movimentação realizada ainda.</div>';
+    return;
+  }
+
+  historyList.innerHTML = transacoes.map(t => {
+    const valNum = parseFloat(t.valor);
+    const isPos = valNum >= 0;
+    return `
+      <div class="wallet-history-item">
+        <div>
+          <div class="wallet-history-desc">${escapeHtml(t.descricao || t.tipo)}</div>
+          <small style="color:var(--text-subtle); font-size:0.7rem;">${new Date(t.criado_em).toLocaleDateString('pt-BR')} ${new Date(t.criado_em).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' })}</small>
+        </div>
+        <div class="wallet-history-val ${isPos ? 'positive' : 'negative'}">
+          ${isPos ? '+' : ''}${valNum.toFixed(2)} Tokens
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function fetchWalletData(balanceEl, historyList) {
+  if (balanceEl) {
+    balanceEl.innerText = parseFloat(state.user?.saldo_cash || '0').toFixed(2);
+  }
+  if (historyList) {
+    historyList.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:0.85rem;">Carregando extrato...</div>';
+  }
+
+  try {
+    const res = await fetch(`${state.apiBase}/usuarios/carteira`, {
+      headers: { 'Authorization': `Bearer ${state.token}` }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    const saldo = data.saldoTokens !== undefined ? data.saldoTokens : (data.saldoCash || 0);
+    syncSaldoUI(saldo);
+    renderWalletHistoryList(historyList, data.transacoes || []);
+  } catch (err) {
+    if (historyList) {
+      historyList.innerHTML = `<div style="padding:12px; color:red; font-size:0.8rem;">Erro ao carregar histórico: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
 async function openWalletModal() {
   if (!state.token) {
     showToast('Conecte-se para acessar sua carteira de Tokens.', 'info');
@@ -2173,48 +2263,7 @@ async function openWalletModal() {
   document.body.classList.add('modal-open');
   modal.classList.add('active');
 
-  balanceEl.innerText = parseFloat(state.user?.saldo_cash || '0').toFixed(2);
-  historyList.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:0.85rem;">Carregando extrato...</div>';
-
-  try {
-    const res = await fetch(`${state.apiBase}/usuarios/carteira`, {
-      headers: { 'Authorization': `Bearer ${state.token}` }
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-
-    const saldo = data.saldoTokens !== undefined ? data.saldoTokens : (data.saldoCash || 0);
-    balanceEl.innerText = parseFloat(saldo).toFixed(2);
-    state.user.saldo_cash = saldo;
-    localStorage.setItem('user', JSON.stringify(state.user));
-
-    const cashValEl = document.getElementById('headerCashVal');
-    if (cashValEl) cashValEl.innerText = parseFloat(saldo).toFixed(2);
-
-    const transacoes = data.transacoes || [];
-    if (transacoes.length === 0) {
-      historyList.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:0.8rem;">Nenhuma movimentação realizada ainda.</div>';
-      return;
-    }
-
-    historyList.innerHTML = transacoes.map(t => {
-      const valNum = parseFloat(t.valor);
-      const isPos = valNum >= 0;
-      return `
-        <div class="wallet-history-item">
-          <div>
-            <div class="wallet-history-desc">${escapeHtml(t.descricao || t.tipo)}</div>
-            <small style="color:var(--text-subtle); font-size:0.7rem;">${new Date(t.criado_em).toLocaleDateString('pt-BR')} ${new Date(t.criado_em).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' })}</small>
-          </div>
-          <div class="wallet-history-val ${isPos ? 'positive' : 'negative'}">
-            ${isPos ? '+' : ''}${valNum.toFixed(2)} Tokens
-          </div>
-        </div>
-      `;
-    }).join('');
-  } catch (err) {
-    historyList.innerHTML = `<div style="padding:12px; color:red; font-size:0.8rem;">Erro ao carregar histórico: ${err.message}</div>`;
-  }
+  await fetchWalletData(balanceEl, historyList);
 }
 
 function closeWalletModal() {
@@ -2223,8 +2272,82 @@ function closeWalletModal() {
   document.body.classList.remove('modal-open');
 }
 
-async function executeBuyCash(quantia) {
-  if (!state.token) return;
+function openTokenPurchasePage(pubId = null) {
+  if (pubId !== null && pubId !== undefined) {
+    state.pendingDestacarPubId = pubId;
+  }
+  closeDetailsModal();
+  closeWalletModal();
+  closeDialogModal();
+  switchView('tokens');
+}
+
+function updatePendingDestacarBanner() {
+  const banner = document.getElementById('pendingDestacarBanner');
+  const textEl = document.getElementById('pendingDestacarText');
+  const retryBtn = document.getElementById('btnRetryPendingDestacar');
+  if (!banner || !textEl || !retryBtn) return;
+
+  if (!state.pendingDestacarPubId) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  const saldo = parseFloat(state.user?.saldo_cash || '0');
+  banner.style.display = 'block';
+  if (saldo >= 15) {
+    textEl.innerHTML = `Seu saldo agora é de <strong>${saldo.toFixed(2)} Tokens</strong>! Você já pode destacar sua publicação.`;
+    retryBtn.style.display = 'inline-flex';
+  } else {
+    textEl.innerHTML = `Você possui <strong>${saldo.toFixed(2)} Tokens</strong>. Adquira ao menos <strong>${(15 - saldo).toFixed(2)} Tokens</strong> para destacar sua publicação (custo: 15.00 Tokens).`;
+    retryBtn.style.display = 'none';
+  }
+}
+
+async function loadTokensPage() {
+  if (!state.token) {
+    showToast('Conecte-se para comprar Tokens.', 'info');
+    openAuthModal();
+    return;
+  }
+
+  const balanceEl = document.getElementById('tokensPageBalance');
+  const historyList = document.getElementById('tokensPageHistoryList');
+  await fetchWalletData(balanceEl, historyList);
+  updatePendingDestacarBanner();
+}
+
+function buyTokensFromPage(quantia) {
+  const methodEl = document.getElementById('tokensPaymentMethod');
+  const metodo = methodEl ? methodEl.value : 'PIX Instantâneo';
+  executeBuyCash(quantia, metodo, true);
+}
+
+function submitCustomTokenPurchase(e) {
+  e.preventDefault();
+  const inputEl = document.getElementById('customTokensAmount');
+  const quantia = parseFloat(inputEl?.value || '0');
+  if (isNaN(quantia) || quantia <= 0) {
+    showToast('Informe uma quantidade válida de tokens.', 'error');
+    return;
+  }
+  buyTokensFromPage(quantia);
+  if (inputEl) inputEl.value = '';
+}
+
+async function retryPendingDestacar() {
+  const pubId = state.pendingDestacarPubId;
+  if (!pubId) return;
+  switchView('feed');
+  await confirmDestacarPublication(pubId);
+}
+
+async function executeBuyCash(quantia, metodo = 'PIX Instantâneo Simulado', fromTokensPage = false) {
+  if (!state.token) {
+    showToast('Conecte-se para comprar Tokens.', 'info');
+    openAuthModal();
+    return;
+  }
   try {
     const res = await fetch(`${state.apiBase}/usuarios/comprar-cash`, {
       method: 'POST',
@@ -2232,7 +2355,7 @@ async function executeBuyCash(quantia) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${state.token}`
       },
-      body: JSON.stringify({ valor: quantia, metodo: 'PIX Instantâneo Simulado' })
+      body: JSON.stringify({ valor: quantia, metodo })
     });
 
     const data = await res.json();
@@ -2241,15 +2364,13 @@ async function executeBuyCash(quantia) {
     showToast(data.message, 'success');
     playNotificationChime();
     const saldo = data.saldoTokens !== undefined ? data.saldoTokens : data.saldoCash;
-    state.user.saldo_cash = saldo;
-    localStorage.setItem('user', JSON.stringify(state.user));
+    syncSaldoUI(saldo);
 
-    const headerVal = document.getElementById('headerCashVal');
-    if (headerVal) headerVal.innerText = parseFloat(saldo).toFixed(2);
-    const newPubTokenEl = document.getElementById('newPubTokenBalance');
-    if (newPubTokenEl) newPubTokenEl.innerText = parseFloat(saldo).toFixed(2);
-
-    openWalletModal();
+    if (fromTokensPage || state.activeView === 'tokens') {
+      await loadTokensPage();
+    } else {
+      await openWalletModal();
+    }
   } catch (err) {
     showToast(`Erro na recarga: ${err.message}`, 'error');
   }
@@ -2307,13 +2428,14 @@ async function unlockContactForPublication(pubId, actionAfter = null) {
         return false;
       }
       if (data.saldoAtual !== undefined) {
+        showToast(data.error, 'error');
         const querRecarregar = await showCustomDialog({
-          title: 'Saldo Insuficiente de Tokens',
-          message: data.error,
-          confirmText: 'Recarregar Agora',
+          title: '❌ Erro: Saldo Insuficiente de Tokens',
+          message: `${data.error}\n\nDeseja ir para a página de compra de tokens para recarregar seu saldo?`,
+          confirmText: '🪙 Comprar Tokens',
           cancelText: 'Cancelar'
         });
-        if (querRecarregar) openWalletModal();
+        if (querRecarregar) openTokenPurchasePage();
         return false;
       }
       throw new Error(data.error);
@@ -2396,8 +2518,8 @@ async function confirmDestacarPublication(pubId) {
   }
 
   const confirmou = await showCustomDialog({
-    title: '⭐ Impulsionar Publicação com Tokens',
-    message: 'Deseja destacar esta publicação com o selo dourado no topo do feed por 7 dias? Custo: 15.00 Tokens.',
+    title: '⭐ Destacar Publicação com Tokens',
+    message: 'Deseja destacar esta publicação com o selo dourado no topo do feed por 7 dias? Serão descontados 15.00 Tokens do seu saldo.',
     confirmText: 'Confirmar Destaque (15 Tokens)',
     cancelText: 'Cancelar'
   });
@@ -2413,29 +2535,31 @@ async function confirmDestacarPublication(pubId) {
 
     if (!res.ok) {
       if (data.saldoAtual !== undefined) {
-        const querRecarregar = await showCustomDialog({
-          title: 'Saldo Insuficiente de Tokens',
-          message: data.error,
-          confirmText: 'Recarregar Agora',
-          cancelText: 'Cancelar'
+        showToast(data.error, 'error');
+        const querComprarTokens = await showCustomDialog({
+          title: '❌ Erro: Saldo Insuficiente de Tokens',
+          message: `${data.error}\n\nDeseja ir para a página de compra de tokens para recarregar seu saldo?`,
+          confirmText: '🪙 Comprar Tokens',
+          cancelText: 'Fechar'
         });
-        if (querRecarregar) openWalletModal();
+        if (querComprarTokens) {
+          openTokenPurchasePage(pubId);
+        }
         return;
       }
       throw new Error(data.error);
     }
 
+    state.pendingDestacarPubId = null;
     showToast(data.message, 'success');
     playNotificationChime();
-    state.user.saldo_cash = data.novoSaldo;
-    localStorage.setItem('user', JSON.stringify(state.user));
-    const headerVal = document.getElementById('headerCashVal');
-    if (headerVal) headerVal.innerText = parseFloat(data.novoSaldo).toFixed(2);
-    const newPubTokenEl = document.getElementById('newPubTokenBalance');
-    if (newPubTokenEl) newPubTokenEl.innerText = parseFloat(data.novoSaldo).toFixed(2);
+    syncSaldoUI(data.novoSaldo);
+    updatePendingDestacarBanner();
 
     await updateCashUI();
     await loadFeed();
+    if (state.activeView === 'favoritos') await loadFavorites();
+    if (state.activeView === 'mapa') await initOrUpdateMap();
   } catch (err) {
     showToast(`Erro ao destacar: ${err.message}`, 'error');
   }

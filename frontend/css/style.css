@@ -4960,3 +4960,30 @@ body.modal-open {
   color: #f87171;
 }
 
+.tokens-pending-banner {
+  border: 1px solid #f59e0b;
+  color: #92400e;
+}
+
+.tokens-pending-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tokens-custom-form {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+[data-theme="dark"] .tokens-pending-banner {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: #d97706;
+}
+

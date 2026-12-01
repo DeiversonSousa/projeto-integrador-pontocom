@@ -45,7 +45,7 @@ export class AuthController {
           latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-        RETURNING id, nome, email, tipo, telefone, documento, endereco_texto, latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse, criado_em;
+        RETURNING id, nome, email, tipo, telefone, documento, endereco_texto, latitude, longitude, raio_alcance_km, limite_diario_notificacoes, categorias_interesse, saldo_cash, criado_em;
       `, [
         nome.trim(),
         email.toLowerCase().trim(),
@@ -146,7 +146,7 @@ export class AuthController {
 
       const userRes = await query(
         `SELECT id, nome, email, tipo, telefone, documento, endereco_texto, latitude, longitude,
-                raio_alcance_km, limite_diario_notificacoes, categorias_interesse, criado_em
+                raio_alcance_km, limite_diario_notificacoes, categorias_interesse, saldo_cash, criado_em
          FROM usuarios WHERE id = $1 AND ativo = TRUE`,
         [req.user.id]
       );

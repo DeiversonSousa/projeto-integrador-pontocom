@@ -619,6 +619,87 @@
       </div>
     </section>
 
+    <!-- VISÃO 8: PÁGINA DE COMPRA DE TOKENS -->
+    <section id="view-tokens" class="view-section">
+      <div class="content-card form-card">
+        <div class="card-header">
+          <div>
+            <h3>🪙 Compra de Tokens</h3>
+            <p>Adquira tokens para destacar suas publicações no topo do feed comunitário por 7 dias.</p>
+          </div>
+          <button type="button" class="btn-outline btn-sm" onclick="switchView('feed')">
+            ← Voltar ao Feed
+          </button>
+        </div>
+        <div class="card-body">
+          <div id="pendingDestacarBanner" class="alert-box alert-warning tokens-pending-banner" style="display:none; margin-bottom:18px;">
+            <div class="tokens-pending-content">
+              <div>
+                <strong>⭐ Destaque Pendente</strong>
+                <p id="pendingDestacarText" style="margin:4px 0 0; font-size:0.84rem;">
+                  Você precisa de pelo menos <strong>15.00 Tokens</strong> para concluir o destaque da sua publicação.
+                </p>
+              </div>
+              <button id="btnRetryPendingDestacar" type="button" class="btn-primary btn-sm" style="display:none;" onclick="retryPendingDestacar()">
+                ⭐ Destacar Publicação Agora
+              </button>
+            </div>
+          </div>
+
+          <div class="wallet-balance-card">
+            <div class="wallet-balance-label">Seu Saldo Atual de Tokens:</div>
+            <div class="wallet-balance-amount"><span id="tokensPageBalance">0.00</span> <small>Tokens</small></div>
+            <p class="wallet-balance-tip">Cada destaque de publicação custa <strong>15.00 Tokens</strong> e mantém seu anúncio com o selo dourado no topo do feed por 7 dias.</p>
+          </div>
+
+          <div class="wallet-recharge-section">
+            <h4>⚡ Escolha um Pacote de Tokens</h4>
+            <div class="form-group" style="margin-bottom:14px;">
+              <label for="tokensPaymentMethod">Forma de Pagamento</label>
+              <select id="tokensPaymentMethod" class="form-control">
+                <option value="PIX Instantâneo">PIX Instantâneo (Aprovação Imediata)</option>
+                <option value="Cartão de Crédito">Cartão de Crédito</option>
+                <option value="Boleto Bancário Simulado">Boleto Bancário Simulado</option>
+              </select>
+            </div>
+
+            <div class="recharge-buttons-grid">
+              <button type="button" class="btn-recharge" onclick="buyTokensFromPage(20)">
+                <span class="recharge-val">+ 20 Tokens</span>
+                <span class="recharge-price">R$ 20,00</span>
+              </button>
+              <button type="button" class="btn-recharge featured" onclick="buyTokensFromPage(50)">
+                <span class="recharge-badge">Mais Popular</span>
+                <span class="recharge-val">+ 50 Tokens</span>
+                <span class="recharge-price">R$ 45,00</span>
+              </button>
+              <button type="button" class="btn-recharge" onclick="buyTokensFromPage(100)">
+                <span class="recharge-val">+ 100 Tokens</span>
+                <span class="recharge-price">R$ 80,00</span>
+              </button>
+            </div>
+
+            <form class="tokens-custom-form" onsubmit="submitCustomTokenPurchase(event)">
+              <div class="form-group" style="flex:1; margin-bottom:0;">
+                <label for="customTokensAmount">Ou informe outra quantidade de tokens</label>
+                <input type="number" id="customTokensAmount" class="form-control" min="5" max="5000" step="5" placeholder="Ex: 30" required>
+              </div>
+              <button type="submit" class="btn-primary">
+                🪙 Comprar Tokens
+              </button>
+            </form>
+          </div>
+
+          <div class="wallet-history-section" style="margin-top:20px;">
+            <h4>📜 Extrato de Tokens</h4>
+            <div id="tokensPageHistoryList" class="wallet-history-list">
+              <!-- Itens de extrato renderizados dinamicamente -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Rodapé Institucional -->
     <footer class="app-footer">
       <div class="footer-inner">
@@ -828,6 +909,12 @@
           <div id="walletHistoryList" class="wallet-history-list">
             <!-- Itens de extrato renderizados dinamicamente -->
           </div>
+        </div>
+
+        <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+          <button type="button" class="btn-outline btn-sm" onclick="closeWalletModal(); openTokenPurchasePage();">
+            🪙 Abrir Página de Compra de Tokens →
+          </button>
         </div>
       </div>
     </div>
