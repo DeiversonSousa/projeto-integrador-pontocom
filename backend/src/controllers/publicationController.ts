@@ -20,6 +20,64 @@ async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promi
   }
 }
 
+function extractBairroFromEndereco(endereco?: string | null): string {
+  if (!endereco) return 'Região próxima';
+  const str = String(endereco).trim();
+  const setorMatch = str.match(/(Setor[^,\n]+|Jardim[^,\n]+|Vila[^,\n]+|Parque[^,\n]+|Residencial[^,\n]+|Centro)/i);
+  if (setorMatch) return setorMatch[1].trim();
+  const parts = str.split(/[-–,]/).map(s => s.trim()).filter(Boolean);
+  if (parts.length >= 2) return parts[parts.length - 1];
+  return 'Região próxima';
+}
+
+function maskPhoneValue(phone?: string | null): string | null {
+  if (!phone) return null;
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.length >= 10) {
+    const ddd = digits.slice(0, 2);
+    const last4 = digits.slice(-4);
+    return `(${ddd}) ****-${last4}`;
+  }
+  return '****';
+}
+
+function sanitizePublicationPrivacy(pub: any, isUnlocked: boolean): any {
+  if (!pub) return pub;
+  const sanitized = {
+    ...pub,
+    has_telefone: Boolean(pub.contato_telefone),
+    has_whatsapp: Boolean(pub.contato_whatsapp)
+  };
+
+  if (!isUnlocked) {
+    sanitized.contato_telefone = maskPhoneValue(pub.contato_telefone);
+    sanitized.contato_whatsapp = null;
+    sanitized.contato_email = null;
+    if ('autor_email' in sanitized) {
+      sanitized.autor_email = null;
+    }
+    if ('autor_telefone' in sanitized) {
+      sanitized.autor_telefone = null;
+    }
+  }
+
+  if (pub.categoria_chave === 'SOLICITACAO' && !isUnlocked) {
+    const bairroSeguro = pub.bairro && String(pub.bairro).trim()
+      ? String(pub.bairro).trim()
+      : extractBairroFromEndereco(pub.endereco);
+    sanitized.bairro = bairroSeguro;
+    sanitized.endereco = null;
+    if (pub.latitude !== undefined && pub.latitude !== null) {
+      sanitized.latitude = Math.round(parseFloat(pub.latitude) * 100) / 100;
+    }
+    if (pub.longitude !== undefined && pub.longitude !== null) {
+      sanitized.longitude = Math.round(parseFloat(pub.longitude) * 100) / 100;
+    }
+  }
+
+  return sanitized;
+}
+
 let tablesEnsured = false;
 async function ensureTables(): Promise<void> {
   if (tablesEnsured) return;
@@ -160,6 +218,9 @@ export class PublicationController {
       `;
 
       const result = await query(sql, params);
+      const publicacoes = result.rows.map(row =>
+        sanitizePublicationPrivacy(row, Boolean(row.contato_desbloqueado))
+      );
 
       res.json({
         parametros: {
@@ -169,7 +230,7 @@ export class PublicationController {
           categoria: categoria || 'TODAS',
           totalEncontrado: result.rowCount
         },
-        publicacoes: result.rows
+        publicacoes
       });
     } catch (error: any) {
       console.error('Erro ao listar feed:', error);
@@ -275,9 +336,10 @@ export class PublicationController {
       }
 
       pub.contato_desbloqueado = contatoDesbloqueado;
+      const sanitizedPub = sanitizePublicationPrivacy(pub, contatoDesbloqueado);
 
       res.json({
-        publicacao: pub,
+        publicacao: sanitizedPub,
         favoritado,
         contatoDesbloqueado,
         propostas,
@@ -508,7 +570,11 @@ export class PublicationController {
         ORDER BY f.criado_em DESC;
       `, [req.user.id, lat, lon, isAdmin]);
 
-      res.json({ favoritos: result.rows });
+      const favoritos = result.rows.map(row =>
+        sanitizePublicationPrivacy(row, Boolean(row.contato_desbloqueado))
+      );
+
+      res.json({ favoritos });
     } catch (error: any) {
       console.error('Erro ao listar favoritos:', error);
       res.status(500).json({ error: 'Erro interno.' });
@@ -884,6 +950,10 @@ export class PublicationController {
         res.json({
           message: isAuthor ? 'Você é o próprio autor desta publicação.' : 'Acesso de administrador liberado.',
           contatoDesbloqueado: true,
+          endereco: pub.endereco,
+          bairro: pub.bairro,
+          latitude: pub.latitude,
+          longitude: pub.longitude,
           contato_telefone: pub.contato_telefone,
           contato_whatsapp: pub.contato_whatsapp,
           novoSaldo: parseFloat(userRes.rows[0]?.saldo_cash || '0')
@@ -901,6 +971,10 @@ export class PublicationController {
         res.json({
           message: 'Contato já liberado anteriormente nesta conta.',
           contatoDesbloqueado: true,
+          endereco: pub.endereco,
+          bairro: pub.bairro,
+          latitude: pub.latitude,
+          longitude: pub.longitude,
           contato_telefone: pub.contato_telefone,
           contato_whatsapp: pub.contato_whatsapp,
           novoSaldo: parseFloat(userRes.rows[0]?.saldo_cash || '0')
@@ -979,8 +1053,12 @@ export class PublicationController {
       });
 
       res.json({
-        message: '🎉 Contato e chat liberados com sucesso (-5 Tokens)!',
+        message: '🎉 Endereço, rota e contato liberados com sucesso (-5 Tokens)!',
         contatoDesbloqueado: true,
+        endereco: pub.endereco,
+        bairro: pub.bairro,
+        latitude: pub.latitude,
+        longitude: pub.longitude,
         contato_telefone: pub.contato_telefone,
         contato_whatsapp: pub.contato_whatsapp,
         novoSaldo

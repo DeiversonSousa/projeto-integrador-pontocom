@@ -58,6 +58,8 @@ html {
   font-size: 16px;
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body {
@@ -69,6 +71,8 @@ body {
   flex-direction: column;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body.modal-open {
@@ -176,6 +180,7 @@ body.modal-open {
 }
 
 .desktop-nav .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2083,6 +2088,7 @@ body.modal-open {
 }
 
 .bottom-nav .nav-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2855,15 +2861,16 @@ body.modal-open {
 
 .chat-nav-badge {
   position: absolute;
-  top: 4px;
-  right: 14px;
+  top: 2px;
+  right: 8px;
   background: #ef4444;
   color: white;
-  font-size: 0.65rem;
+  font-size: 0.62rem;
   font-weight: 800;
-  padding: 2px 6px;
+  padding: 2px 5px;
   border-radius: var(--radius-full);
   line-height: 1;
+  pointer-events: none;
 }
 
 /* ==========================================================================
@@ -3071,6 +3078,7 @@ body.modal-open {
 /* Barra de Gestão do Proprietário / Admin */
 .pub-card-actions-owner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -3785,7 +3793,9 @@ body.modal-open {
    ========================================================================== */
 @media (max-width: 768px) {
   .chat-container {
-    height: calc(100vh - 160px);
+    height: calc(100vh - 175px);
+    height: calc(100dvh - 175px);
+    min-height: 360px;
     position: relative;
   }
 
@@ -3813,11 +3823,38 @@ body.modal-open {
   }
 
   .chat-back-btn {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .recharge-buttons-grid {
     grid-template-columns: 1fr;
+  }
+
+  .pub-btn-destacar,
+  .pub-badge-destacado {
+    display: inline-flex;
+    min-height: 40px;
+    font-size: 0.84rem;
+    flex: 1 1 100%;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .pub-owner-tools {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+
+  .pub-btn-edit,
+  .pub-btn-delete {
+    flex: 1;
+    min-height: 38px;
+    justify-content: center;
   }
 }
 
@@ -3826,18 +3863,24 @@ body.modal-open {
    ========================================================================== */
 @media (max-width: 640px) {
   .main-content {
-    padding: 10px 8px 75px;
+    padding: 10px 8px 84px;
   }
 
   .modal-overlay {
-    padding: 10px;
+    padding: 8px;
   }
 
   .modal-card {
     width: 100%;
     max-width: 100%;
-    padding: 16px 14px;
-    max-height: 92vh;
+    padding: 0;
+    max-height: 90vh;
+    max-height: 90dvh;
+  }
+
+  .modal-body {
+    padding: 14px;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
   }
 
   .form-row {
@@ -3870,13 +3913,13 @@ body.modal-open {
   }
 
   .pub-btn {
-    height: 42px;
-    font-size: 0.88rem;
+    min-height: 40px;
+    font-size: 0.85rem;
   }
 
   .pub-btn-icon {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     font-size: 1rem;
   }
 
@@ -3887,9 +3930,11 @@ body.modal-open {
 
   .pub-btn-destacar,
   .pub-badge-destacado {
-    height: 38px;
-    font-size: 0.82rem;
+    height: auto;
+    min-height: 40px;
+    font-size: 0.84rem;
     flex: 1 1 100%;
+    width: 100%;
     justify-content: center;
   }
 
@@ -3905,6 +3950,31 @@ body.modal-open {
     height: 38px;
     font-size: 0.82rem;
     justify-content: center;
+  }
+
+  .push-notification-banner {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+
+  .proposta-card-header,
+  .ninja-details-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tokens-custom-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .modal-footer-actions {
+    flex-wrap: wrap;
+  }
+
+  .modal-footer-actions > button {
+    flex: 1 1 120px;
   }
 
   .search-input-wrap input {
@@ -3939,6 +4009,24 @@ body.modal-open {
 
 /* Aparelhos menores (<= 380px e 320px como iPhone SE / Galaxy Mini) */
 @media (max-width: 380px) {
+  .pub-card-actions-primary {
+    flex-wrap: wrap;
+  }
+
+  .pub-btn-details {
+    flex: 1 1 100%;
+  }
+
+  .mod-tab-btn {
+    white-space: normal;
+    font-size: 0.72rem;
+    padding: 7px 6px;
+    text-align: center;
+  }
+
+  .badge-category {
+    max-width: 50%;
+  }
   .demo-buttons {
     grid-template-columns: repeat(2, 1fr);
     gap: 4px;
@@ -4249,11 +4337,13 @@ body.modal-open {
   background: #0369a1;
 }
 
-.btn-details-maps {
+.btn-details-maps,
+.btn-details-maps-locked {
   background: var(--primary);
   color: #ffffff;
 }
-.btn-details-maps:hover {
+.btn-details-maps:hover,
+.btn-details-maps-locked:hover {
   background: var(--primary-hover);
 }
 

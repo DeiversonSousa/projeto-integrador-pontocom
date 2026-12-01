@@ -252,27 +252,59 @@ document.addEventListener('DOMContentLoaded', async () => {
     setTimeout(() => Notification.requestPermission(), 3000);
   }
 
+  let didInitialLoad = false;
+
   // Se não houver usuário logado, conecta como Morador padrão
   if (!state.token || !state.user) {
     await loginAs('morador@cidadao.com', '123456');
+    didInitialLoad = true;
   } else {
-    updateUserUI();
-    if (state.user.latitude && state.user.longitude) {
-      state.coords.lat = state.user.latitude;
-      state.coords.lng = state.user.longitude;
+    try {
+      const meRes = await fetch(`${state.apiBase}/auth/me`, {
+        headers: { 'Authorization': `Bearer ${state.token}` }
+      });
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        if (meData.usuario) {
+          state.user = { ...state.user, ...meData.usuario };
+          localStorage.setItem('user', JSON.stringify(state.user));
+        }
+      } else if (meRes.status === 401 || meRes.status === 404) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        state.token = null;
+        state.user = null;
+        await loginAs('morador@cidadao.com', '123456');
+        didInitialLoad = true;
+      }
+    } catch {
+      // Continua com dados locais se offline
     }
-    if (state.user.raio_alcance_km) {
-      setRadiusPreset(state.user.raio_alcance_km);
+
+    if (state.user) {
+      updateUserUI();
+      if (state.user.latitude && state.user.longitude) {
+        state.coords.lat = state.user.latitude;
+        state.coords.lng = state.user.longitude;
+      }
+      if (state.user.raio_alcance_km) {
+        state.radiusKm = parseFloat(state.user.raio_alcance_km);
+        const rRange = document.getElementById('radiusRange');
+        const rVal = document.getElementById('radiusVal');
+        if (rRange) rRange.value = state.radiusKm;
+        if (rVal) rVal.innerText = `${state.radiusKm.toFixed(1)} km`;
+        updatePresetButtons(state.radiusKm);
+      }
+      updateCashUI();
+      loadConversations();
     }
-    updateCashUI();
-    loadConversations();
   }
 
   initWebSocket();
 
   if (window.location.hash === '#comprar-tokens' || window.location.pathname === '/comprar-tokens') {
     switchView('tokens');
-  } else {
+  } else if (!didInitialLoad) {
     loadFeed();
   }
 
@@ -350,6 +382,10 @@ function switchView(viewName) {
   } else if (viewName === 'favoritos') {
     loadFavorites();
   } else if (viewName === 'chat') {
+    if (!state.activeConversationId) {
+      const chatContainer = document.querySelector('.chat-container');
+      if (chatContainer) chatContainer.classList.remove('mobile-active-chat');
+    }
     loadConversations();
   } else if (viewName === 'perfil') {
     loadProfileData();
@@ -619,8 +655,8 @@ function renderPublicationCard(pub) {
   const expiraText = diffDias <= 0 ? 'Expira hoje' : `Expira em ${diffDias} ${diffDias === 1 ? 'dia' : 'dias'}`;
 
   const isDestaque = pub.destaque === true && (!pub.destaque_ate || new Date(pub.destaque_ate) >= hoje);
-  const isOwner = state.user && state.user.id === pub.id_autor;
-  const isAdmin = state.user && state.user.tipo === 'ADMIN';
+  const isOwner = Boolean(state.user && Number(state.user.id) === Number(pub.id_autor));
+  const isAdmin = Boolean(state.user && state.user.tipo === 'ADMIN');
   const isUnlocked = Boolean(pub.contato_desbloqueado || isOwner || isAdmin);
   const isSolicitacao = pub.categoria_chave === 'SOLICITACAO';
 
@@ -677,7 +713,9 @@ function renderPublicationCard(pub) {
             </div>
           ` : ''}
           <div class="pub-card-meta-item">
-            <span>📍</span> <span>${escapeHtml(pub.endereco || 'Setor Universitário')}</span>
+            <span>📍</span> <span>${isSolicitacao && !isUnlocked
+              ? `Bairro: <strong>${escapeHtml(pub.bairro || 'Região próxima')}</strong>`
+              : escapeHtml(pub.endereco || pub.bairro || 'Setor Universitário')}</span>
           </div>
           <div class="pub-card-meta-item" style="color: ${diffDias <= 3 ? '#dc2626' : 'inherit'}; font-weight:${diffDias <= 3 ? '600' : 'normal'};">
             <span>📅</span> <span>${expiraText} (${dtFim.toLocaleDateString('pt-BR')})</span>
@@ -851,6 +889,14 @@ async function initOrUpdateMap() {
         iconAnchor: [15, 15]
       });
 
+      const isOwnerPin = Boolean(state.user && Number(state.user.id) === Number(pub.id_autor));
+      const isAdminPin = Boolean(state.user && state.user.tipo === 'ADMIN');
+      const isUnlockedPin = Boolean(pub.contato_desbloqueado || isOwnerPin || isAdminPin);
+      const isSolicitacaoPin = pub.categoria_chave === 'SOLICITACAO';
+      const localPopupText = (isSolicitacaoPin && !isUnlockedPin)
+        ? `Bairro: ${pub.bairro || 'Região próxima'} 🔒`
+        : (pub.endereco || pub.bairro || 'Região próxima');
+
       const marker = L.marker([pub.latitude, pub.longitude], { icon: pinIcon }).addTo(state.map);
       marker.bindPopup(`
         <div style="font-family: inherit; max-width: 220px;">
@@ -858,7 +904,7 @@ async function initOrUpdateMap() {
             ${escapeHtml(pub.categoria_nome)}
           </span>
           <h4 style="margin:6px 0 3px; font-size:12px; color:#0f172a; line-height:1.25;">${escapeHtml(pub.titulo)}</h4>
-          <p style="font-size:10px; color:#64748b; margin-bottom:5px;">${escapeHtml(pub.endereco)}</p>
+          <p style="font-size:10px; color:#64748b; margin-bottom:5px;">${escapeHtml(localPopupText)}</p>
           <div style="font-size:10px; font-weight:700; color:#004fb0; margin-bottom:6px;">
             📍 a ${parseFloat(pub.distancia_km).toFixed(1)} km de você
           </div>
@@ -917,9 +963,10 @@ async function openDetailsModal(pubId) {
     const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${pub.latitude},${pub.longitude}`;
     const cleanWpp = pub.contato_whatsapp ? pub.contato_whatsapp.replace(/\D/g, '') : null;
     const wppLink = cleanWpp ? `https://wa.me/55${cleanWpp}` : null;
+    const hasWpp = Boolean(cleanWpp || pub.has_whatsapp);
 
-    const isOwner = state.user && state.user.id === pub.id_autor;
-    const isAdmin = state.user && state.user.tipo === 'ADMIN';
+    const isOwner = Boolean(state.user && Number(state.user.id) === Number(pub.id_autor));
+    const isAdmin = Boolean(state.user && state.user.tipo === 'ADMIN');
     const isDestaque = pub.destaque === true && (!pub.destaque_ate || new Date(pub.destaque_ate) >= new Date());
     const isUnlocked = Boolean(pub.contato_desbloqueado || isOwner || isAdmin);
     const isSolicitacao = pub.categoria_chave === 'SOLICITACAO';
@@ -1023,25 +1070,33 @@ async function openDetailsModal(pubId) {
       <div class="details-info-card">
         <div class="info-line">
           <strong>${isSolicitacao ? '👤 Morador Solicitante:' : '🏢 Responsável:'}</strong>
-          <span>${escapeHtml(pub.autor_nome)} (${escapeHtml(pub.autor_email)})</span>
+          <span>${escapeHtml(pub.autor_nome)}${(isUnlocked && pub.autor_email) ? ` (${escapeHtml(pub.autor_email)})` : ''}</span>
         </div>
-        <div class="info-line">
-          <strong>📍 Endereço:</strong>
-          <span>${escapeHtml(pub.endereco)} - ${escapeHtml(pub.bairro || 'Goiânia')}, ${escapeHtml(pub.cidade || 'Goiânia')}/${escapeHtml(pub.estado || 'GO')}</span>
-        </div>
+        ${(isSolicitacao && !isUnlocked) ? `
+          <div class="info-line">
+            <strong>📍 Bairro:</strong>
+            <span>${escapeHtml(pub.bairro || 'Região próxima')} - ${escapeHtml(pub.cidade || 'Goiânia')}/${escapeHtml(pub.estado || 'GO')}</span>
+            <span class="badge-locked-pill">🔒 Endereço completo: 5 Tokens</span>
+          </div>
+        ` : `
+          <div class="info-line">
+            <strong>📍 Endereço:</strong>
+            <span>${escapeHtml(pub.endereco || pub.bairro || 'Não informado')} - ${escapeHtml(pub.bairro || 'Goiânia')}, ${escapeHtml(pub.cidade || 'Goiânia')}/${escapeHtml(pub.estado || 'GO')}</span>
+          </div>
+        `}
         <div class="info-line">
           <strong>📅 Vigência:</strong>
           <span>Até ${new Date(pub.data_fim).toLocaleDateString('pt-BR')}</span>
         </div>
 
-        ${pub.contato_telefone ? `
+        ${(pub.contato_telefone || pub.has_telefone) ? `
           <div class="info-line">
             <strong>📞 Telefone:</strong>
             ${isUnlocked ? `
-              <span class="phone-underlined"><u>${escapeHtml(pub.contato_telefone)}</u></span>
+              <span class="phone-underlined"><u>${escapeHtml(pub.contato_telefone || 'Não informado')}</u></span>
               <span class="badge-unlocked-pill">🔓 Liberado</span>
             ` : `
-              <span class="phone-underlined">${formatMaskedPhone(pub.contato_telefone)}</span>
+              <span class="phone-underlined">${formatMaskedPhone(pub.contato_telefone || '0000000000')}</span>
               <span class="badge-locked-pill">🔒 5 Tokens</span>
               <button type="button" onclick="unlockContactForPublication(${pub.id})" class="btn-unlock-badge">Liberar</button>
             `}
@@ -1059,18 +1114,18 @@ async function openDetailsModal(pubId) {
       ${(!isUnlocked && !isOwner) ? `
         <div class="details-unlock-banner">
           <div class="details-unlock-title">
-            <span>🔒 Contato Direto & Chat Protegidos (5 Tokens)</span>
+            <span>🔒 Contato, Rota & Chat Protegidos (5 Tokens)</span>
           </div>
           <div class="details-unlock-desc">
             ${isSolicitacao 
               ? (isEsgotado 
                   ? 'Este pedido atingiu o limite de 3 prestadores do PontoCom. Não é mais possível desbloquear este contato.' 
-                  : `Restam <strong>${vagasRestantes} vagas</strong> para envio de proposta. Desbloqueie com 5 Tokens para conversar no chat, ver telefone completo e enviar orçamento formal.`)
+                  : `Restam <strong>${vagasRestantes} vagas</strong> para envio de proposta. Desbloqueie com 5 Tokens para ver o endereço completo, abrir rota no Google Maps, conversar no chat, ver telefone completo e enviar orçamento formal.`)
               : 'Para conversar com o anunciante no Chat e liberar o WhatsApp e telefone completo, aplique 5.00 Tokens da sua carteira.'}
           </div>
           ${!isEsgotado ? `
             <button onclick="unlockContactForPublication(${pub.id})" class="btn-primary" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:none; justify-content:center; padding:10px 14px; font-weight:700;">
-              🔓 Liberar Contato & Vaga PontoCom (5 Tokens)
+              🔓 Liberar Contato, Endereço & Vaga (5 Tokens)
             </button>
           ` : `
             <div class="badge-esgotado-notice">
@@ -1173,12 +1228,19 @@ async function openDetailsModal(pubId) {
           `
         ) : ''}
 
-        <a href="${gmapsUrl}" target="_blank" class="btn-details-action btn-details-maps">
-          🗺️ Como Chegar (Google Maps)
-        </a>
+        ${(isSolicitacao && !isUnlocked) ? `
+          <button onclick="unlockContactForPublication(${pub.id}, 'maps')" class="btn-details-action btn-details-maps-locked">
+            <span>🗺️ Como Chegar (Google Maps)</span>
+            <span class="token-cost-pill" style="margin-left:6px;">🔒 5 Tokens</span>
+          </button>
+        ` : `
+          <a href="${gmapsUrl}" target="_blank" class="btn-details-action btn-details-maps">
+            🗺️ Como Chegar (Google Maps)
+          </a>
+        `}
 
-        ${cleanWpp ? (
-          isUnlocked ? `
+        ${hasWpp ? (
+          isUnlocked && wppLink ? `
             <a href="${wppLink}" target="_blank" class="btn-details-action btn-details-wpp-unlocked">
               💬 Conversar no WhatsApp
             </a>
@@ -1232,10 +1294,15 @@ async function openDetailsModal(pubId) {
   }
 }
 
+function syncBodyModalState() {
+  const anyActive = document.querySelectorAll('.modal-overlay.active').length > 0;
+  document.body.classList.toggle('modal-open', anyActive);
+}
+
 function closeDetailsModal() {
   const modal = document.getElementById('detailsModal');
   if (modal) modal.classList.remove('active');
-  document.body.classList.remove('modal-open');
+  syncBodyModalState();
 }
 
 function handleModalOverlayClick(event, modalId) {
@@ -1308,7 +1375,7 @@ function showCustomDialog({ title, message, isPrompt = false, inputPlaceholder =
 function closeDialogModal() {
   const modal = document.getElementById('dialogModal');
   if (modal) modal.classList.remove('active');
-  document.body.classList.remove('modal-open');
+  syncBodyModalState();
   if (dialogResolve) {
     dialogResolve(null);
     dialogResolve = null;
@@ -1331,7 +1398,7 @@ function closeAuthModal() {
   const modal = document.getElementById('authModal');
   if (modal) {
     modal.classList.remove('active');
-    document.body.classList.remove('modal-open');
+    syncBodyModalState();
   }
 }
 
@@ -1940,6 +2007,8 @@ async function loadModerationPendentes() {
             <div class="mod-item-actions">
               <button class="btn-approve" onclick="approvePublication(${p.id})">✓ Aprovar</button>
               <button class="btn-reject" onclick="rejectPublication(${p.id})">✕ Reprovar</button>
+              <button class="btn-outline btn-sm" onclick="openEditModal(${p.id})" title="Editar aviso como Administrador">✏️</button>
+              <button class="btn-outline btn-sm" onclick="confirmDeletePublication(${p.id})" title="Excluir aviso como Administrador" style="color:#b91c1c;">🗑️</button>
             </div>
           </div>
         `).join('')}
@@ -2318,7 +2387,7 @@ async function openWalletModal() {
 function closeWalletModal() {
   const modal = document.getElementById('walletModal');
   if (modal) modal.classList.remove('active');
-  document.body.classList.remove('modal-open');
+  syncBodyModalState();
 }
 
 function openTokenPurchasePage(pubId = null) {
@@ -2448,8 +2517,10 @@ async function unlockContactForPublication(pubId, actionAfter = null) {
   }
 
   const confirmou = await showCustomDialog({
-    title: '🔓 Liberar Contato & Chat (5 Tokens)',
-    message: 'Deseja usar 5.00 Tokens para desbloquear o telefone completo, o link direto do WhatsApp e o chat em tempo real com este anunciante?',
+    title: actionAfter === 'maps' ? '🗺️ Liberar Endereço & Rota (5 Tokens)' : '🔓 Liberar Contato & Chat (5 Tokens)',
+    message: actionAfter === 'maps'
+      ? 'Deseja usar 5.00 Tokens para desbloquear o endereço completo, a rota no Google Maps, o telefone e o chat direto?'
+      : 'Deseja usar 5.00 Tokens para desbloquear o endereço completo, o telefone, o link direto do WhatsApp e o chat em tempo real?',
     confirmText: 'Liberar por 5 Tokens',
     cancelText: 'Cancelar'
   });
@@ -2516,6 +2587,12 @@ async function unlockContactForPublication(pubId, actionAfter = null) {
         window.open(`https://wa.me/55${cleanWpp}`, '_blank');
       } else {
         showToast('Este anunciante não possui WhatsApp cadastrado.', 'info');
+      }
+    } else if (actionAfter === 'maps') {
+      if (data.latitude && data.longitude) {
+        window.open(`https://www.google.com/maps/dir/?api=1&destination=${data.latitude},${data.longitude}`, '_blank');
+      } else {
+        showToast('Coordenadas não disponíveis para este anúncio.', 'info');
       }
     } else if (actionAfter === 'chat') {
       closeDetailsModal();
@@ -2669,7 +2746,7 @@ async function openEditModal(pubId) {
 function closeEditModal() {
   const modal = document.getElementById('editPubModal');
   if (modal) modal.classList.remove('active');
-  document.body.classList.remove('modal-open');
+  syncBodyModalState();
 }
 
 async function submitEditPublication(e) {
@@ -3057,7 +3134,7 @@ function openPropostaModal(pubId) {
 function closePropostaModal() {
   const modal = document.getElementById('propostaModal');
   if (modal) modal.classList.remove('active');
-  document.body.classList.remove('modal-open');
+  syncBodyModalState();
 }
 
 async function submitPropostaOrcamento(e) {
@@ -3143,7 +3220,7 @@ function openAvaliacaoModal(pubId, prestadorId, prestadorNome) {
 function closeAvaliacaoModal() {
   const modal = document.getElementById('avaliacaoModal');
   if (modal) modal.classList.remove('active');
-  document.body.classList.remove('modal-open');
+  syncBodyModalState();
 }
 
 function setStarRating(nota) {
